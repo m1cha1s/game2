@@ -1,0 +1,108 @@
+#ifndef PLATFORM_H
+#define PLATFORM_H
+
+//#define internal static
+
+#include <stdint.h>
+#include <stddef.h>
+
+typedef int8_t   s8;
+typedef int16_t s16;
+typedef int32_t s32;
+typedef int64_t s64;
+
+typedef uint8_t   u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef uint64_t u64;
+
+typedef s32 b32;
+
+typedef size_t usize;
+typedef ptrdiff_t ssize;
+
+typedef float f32;
+typedef double f64;
+
+typedef struct Vector2 {
+    f32 x, y;
+} Vector2;
+
+#ifndef true
+#define true 1
+#endif
+
+#ifndef false
+#define false 0
+#endif
+
+#ifndef NULL
+#define NULL ((void*)0)
+#endif
+
+#define Min(a,b) ((a) < (b) ? (a) : (b))
+#define Max(a,b) ((a) > (b) ? (a) : (b))
+#define Clamp(x, min, max) (Min((max), Max((x), (min))))
+#define ArrayCount(x) (sizeof(x)/sizeof(*(x)))
+#define MemorySet(p, s, v) memset((p), (v), (s))
+
+#define ARRAY_META usize capacity; usize length;
+#define Array(T) Array_##T
+
+typedef struct {
+    ARRAY_META
+} ArrayHeader;
+
+void *ArrayGrowf(ArrayHeader *header, void *data, usize elemSize, usize addCount);
+
+#define ArrayPush(arr, elem) (ArrayMaybeGrow(arr, 1), (arr).data[(arr).length++]=(elem), 0)
+#define ArrayPop(arr) (--(arr).length, (arr).data[(arr).length])
+#define ArraySetLength(arr, len) ((arr).length < (len) ? ArrayMaybeGrow((arr), (len)-(arr).length), (arr).length = (len), 0 : ((arr).length = (len)))
+#define ArrayMaybeGrow(arr, n) ((arr).length + (n) > (arr).capacity ? (arr).data = ArrayGrowf((ArrayHeader*)&(arr), (arr).data, sizeof(*(arr).data), (n)), 0 : 0)
+#define ArrayFree(arr) ((arr).data ? free((arr).data), 0 : 0)
+
+
+#define MaxGamepads 4
+
+typedef struct GameState {
+    int foo;
+} GameState;
+
+typedef struct Gamepad {
+    b32 available;
+    
+    Vector2 leftJoystick, rightJoystick;
+    f32 leftTrigger, rightTrigger;
+    
+    b32 up : 1;
+    b32 down : 1;
+    b32 left : 1;
+    b32 right : 1;
+    b32 start : 1;
+    b32 select : 1;
+    b32 leftThumb : 1;
+    b32 rightThumb : 1;
+    b32 h : 1;
+    b32 j : 1;
+    b32 k : 1;
+    b32 l : 1;
+    b32 leftBumper : 1;
+    b32 rightBumper : 1;
+} Gamepad;
+
+typedef struct FrameInfo {
+    u64 currentTimeNs;
+    f32 deltaTime;
+    
+    Gamepad gamepads[MaxGamepads];
+
+    Vector2 resolution;
+} FrameInfo;
+
+extern void GameInit(void);
+extern void GameUpdateAndRender(FrameInfo *info);
+
+void GetFramebufferSize(u32 *width, u32 *height);
+u8 *LoadFile(const char *path, usize *size);
+
+#endif
