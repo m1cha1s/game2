@@ -1236,3 +1236,12 @@ void GetFramebufferSize(u32 *width, u32 *height) {
     *width = size.width;
     *height = size.height;
 }
+
+void DebugBreak(void) {
+    raise(SIGTRAP);
+}
+
+//STUB
+b32 DidFramebufferResize(void) {
+    return false;
+}

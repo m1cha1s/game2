@@ -1,5 +1,7 @@
 *.dSYM
 *.spv
 .idea
+.vscode
 game2
+.DS_Store
 

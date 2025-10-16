@@ -45,9 +45,12 @@ typedef struct Vector2 {
 #define Clamp(x, min, max) (Min((max), Max((x), (min))))
 #define ArrayCount(x) (sizeof(x)/sizeof(*(x)))
 #define MemorySet(p, s, v) memset((p), (v), (s))
+#define MemoryCopy(from, to, size) memmove((to), (from), (size))
+#define OffsetOf(s, m) (usize)(&(((s*)0)->m))
 
 #define ARRAY_META usize capacity; usize length;
 #define Array(T) Array_##T
+#define ArrayDef(T) typedef struct { ARRAY_META; T *data; } Array(T)
 
 typedef struct {
     ARRAY_META
@@ -102,7 +105,9 @@ typedef struct FrameInfo {
 extern void GameInit(void);
 extern void GameUpdateAndRender(FrameInfo *info);
 
+void DebugBreak(void);
 void GetFramebufferSize(u32 *width, u32 *height);
+b32 DidFramebufferResize(void);
 u8 *LoadFile(const char *path, usize *size);
 
 #endif
