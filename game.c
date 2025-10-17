@@ -67,84 +67,84 @@ int LoadShader(const char *vertex, const char *fragment) {
 #define DRAW_CMD_NOOP 0
 #define DRAW_CMD_CIRCLE 1
 
-typedef struct {
-    u32 kind;
-    f32 v1;
-    Vector2 p1, p2;
-} DrawCmd;
+// typedef struct {
+//     u32 kind;
+//     f32 v1;
+//     Vector2 p1, p2;
+// } DrawCmd;
 
-GLuint vao, vbo;
-int shad;
+// GLuint vao, vbo;
+// int shad;
 
-GLuint commandBuffer = 0;
-DrawCmd *cmdList;
-usize capacity = 0;
-usize length = 0;
+// GLuint commandBuffer = 0;
+// DrawCmd *cmdList;
+// usize capacity = 0;
+// usize length = 0;
 
 void GameInit(void)
 {
-    gladLoaderLoadGL();
+    // gladLoaderLoadGL();
 
-    cmdList = malloc(sizeof(DrawCmd)*128);
-    capacity = 128;
+    // cmdList = malloc(sizeof(DrawCmd)*128);
+    // capacity = 128;
 
-    glGenVertexArrays(1, &vao);
-    glBindVertexArray(vao);
+    // glGenVertexArrays(1, &vao);
+    // glBindVertexArray(vao);
 
-    const float triangle[] = {
-            -1, 1, 0, 0,
-            -1, -3, 0, 2,
-            3, 1, 2, 0,
-    };
+    // const float triangle[] = {
+    //         -1, 1, 0, 0,
+    //         -1, -3, 0, 2,
+    //         3, 1, 2, 0,
+    // };
 
-    glGenBuffers(1, &vbo);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(triangle), triangle, GL_STATIC_DRAW);
+    // glGenBuffers(1, &vbo);
+    // glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    // glBufferData(GL_ARRAY_BUFFER, sizeof(triangle), triangle, GL_STATIC_DRAW);
 
-    glVertexAttribPointer(0, 2, GL_FLOAT, false, 4*sizeof(float), (void*)0);
-    glVertexAttribPointer(1, 2, GL_FLOAT, false, 4*sizeof(float), (void*)(2*sizeof(float)));
+    // glVertexAttribPointer(0, 2, GL_FLOAT, false, 4*sizeof(float), (void*)0);
+    // glVertexAttribPointer(1, 2, GL_FLOAT, false, 4*sizeof(float), (void*)(2*sizeof(float)));
 
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(1);
+    // glEnableVertexAttribArray(0);
+    // glEnableVertexAttribArray(1);
 
-    glBindVertexArray(0);
+    // glBindVertexArray(0);
 
-    glGenBuffers(1, &commandBuffer);
-    glBindBuffer(GL_UNIFORM_BUFFER, commandBuffer);
-    glBufferData(GL_UNIFORM_BUFFER, sizeof(DrawCmd)*128, NULL, GL_DYNAMIC_DRAW);
-    glBindBuffer(GL_UNIFORM_BUFFER, 0);
+    // glGenBuffers(1, &commandBuffer);
+    // glBindBuffer(GL_UNIFORM_BUFFER, commandBuffer);
+    // glBufferData(GL_UNIFORM_BUFFER, sizeof(DrawCmd)*128, NULL, GL_DYNAMIC_DRAW);
+    // glBindBuffer(GL_UNIFORM_BUFFER, 0);
 
-    printf("fdsd\n");
+    // printf("fdsd\n");
 
-    shad = LoadShader("vertex_shader.glsl", "fragment_shader.glsl");
+    // shad = LoadShader("vertex_shader.glsl", "fragment_shader.glsl");
 
-    if (shad < 0) exit(1);
+    // if (shad < 0) exit(1);
 
-    printf("bjbj\n");
+    // printf("bjbj\n");
 }
 
 void GameUpdateAndRender(FrameInfo *info)
 {
 //    f64 timerino = (f64)info->currentTimeNs/1e9f;
-    glViewport(0, 0, info->resolution.x, info->resolution.y);
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    // glViewport(0, 0, info->resolution.x, info->resolution.y);
+    // glClearColor(0, 0, 0, 1);
+    // glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    printf("tyuj\n");
+    // printf("tyuj\n");
 
-    glUseProgram(shad);
+    // glUseProgram(shad);
 
-    int loc = glGetUniformLocation(shad, "uResolution");
-    glUniform2f(loc, info->resolution.x, info->resolution.y);
+    // int loc = glGetUniformLocation(shad, "uResolution");
+    // glUniform2f(loc, info->resolution.x, info->resolution.y);
 
-    printf("asd\n");
-    GLuint idx = glGetUniformBlockIndex(shad, "DrawCmdList");
-    printf("%d\n", idx);
-    glUniformBlockBinding(shad, idx, 0);
+    // printf("asd\n");
+    // GLuint idx = glGetUniformBlockIndex(shad, "DrawCmdList");
+    // printf("%d\n", idx);
+    // glUniformBlockBinding(shad, idx, 0);
 
-    glBindBufferBase(GL_UNIFORM_BUFFER, 0, commandBuffer);
+    // glBindBufferBase(GL_UNIFORM_BUFFER, 0, commandBuffer);
 
-    glBindVertexArray(vao);
+    // glBindVertexArray(vao);
 
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    // glDrawArrays(GL_TRIANGLES, 0, 3);
 }

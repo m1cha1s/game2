@@ -28,6 +28,10 @@ typedef struct Vector2 {
     f32 x, y;
 } Vector2;
 
+typedef struct Vector4 {
+    f32 x, y, z, w;
+} Vector4;
+
 #ifndef true
 #define true 1
 #endif
@@ -51,6 +55,7 @@ typedef struct Vector2 {
 #define ARRAY_META usize capacity; usize length;
 #define Array(T) Array_##T
 #define ArrayDef(T) typedef struct { ARRAY_META; T *data; } Array(T)
+#define ArrayDefName(T, name) typedef struct { ARRAY_META; T *data; } Array(name)
 
 typedef struct {
     ARRAY_META

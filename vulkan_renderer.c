@@ -12,10 +12,28 @@
 #include <vulkan/vulkan.h>
 
 #define INFLIGHT_FRAME_COUNT 2
+#define MAX_COMMAND_COUNT 256
 
 const char *validationLayers[] = {
     "VK_LAYER_KHRONOS_validation",
 };
+
+typedef struct {
+    u32 type;
+    f32 v1;
+    Vector2 p1;
+    // u8 _padding[8];
+    Vector2 p2;
+    u8 _padding2[8];
+    Vector4 color;
+    // u8 _padding3[8];
+} DrawCmd;
+
+typedef struct DrawCmdList {
+    u32 cmdCount; // 4
+    u8 _padding[12]; // Since DrawCmd is 16 bytes aligned and cmdCount is 4 bytes, then sizeof(u32) * 3 = 12
+    DrawCmd commands[MAX_COMMAND_COUNT];
+} DrawCmdList;
 
 typedef struct {
     b32 graphicsFamilyAvailable;
@@ -58,6 +76,10 @@ typedef struct {
 ArrayDef(VkSemaphore);
 ArrayDef(VkFence);
 ArrayDef(VkCommandBuffer);
+ArrayDef(VkBuffer);
+ArrayDef(VkDeviceMemory);
+ArrayDefName(void*, voidp);
+ArrayDef(VkDescriptorSet);
 
 typedef struct {
     Vector2 pos;
@@ -66,8 +88,12 @@ typedef struct {
 
 const Vertex vertexBuffer[] = {
     { -1, -1, 0, 0, },
-    {  3, -1, 2, 0, },
     { -1,  3, 0, 2, },
+    {  3, -1, 2, 0, },
+};
+
+const u32 indexBuffer[] = {
+    0, 1, 2,
 };
 
 // const Vertex vertexBuffer[] = {
@@ -109,6 +135,29 @@ struct {
 
     VkBuffer vertexBuffer;
     VkDeviceMemory vertexBufferMemory;
+
+    VkBuffer indexBuffer;
+    VkDeviceMemory indexBufferMemory;
+
+    VkDescriptorPool descriptorPool;
+
+    Array(VkBuffer) uniformBuffers;
+    Array(VkDeviceMemory) uniformBuffersMemory;
+    Array(voidp) uniformBuffersMapped;
+
+    VkDescriptorSetLayout descriptorSetLayout;
+    Array(VkDescriptorSet) resDescriptorSets;
+
+    // The command list stuff
+
+    Array(VkBuffer) drawCmdBuffers;
+    Array(VkDeviceMemory) drawCmdBuffersMemory;
+    Array(voidp) drawCmdBuffersMapped;
+
+    VkDescriptorSetLayout drawCmdDescriptorSetLayout;
+    Array(VkDescriptorSet) drawCmdDescriptorSets;
+
+    DrawCmdList drawCmdList;
 } vk = {0};
 
 b32 CheckValidationLayerSupport() {
@@ -358,6 +407,8 @@ void RecordCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
     VkDeviceSize offsets[] = {0};
     vkCmdBindVertexBuffers(cmdBuffer, 0, 1, vertexBuffers, offsets);
 
+    vkCmdBindIndexBuffer(cmdBuffer, vk.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+
     VkViewport viewport = {
         .x = 0,
         .y = 0,
@@ -376,7 +427,11 @@ void RecordCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
 
     vkCmdSetScissor(cmdBuffer, 0, 1, &scissor);
 
-    vkCmdDraw(cmdBuffer, ArrayCount(vertexBuffer), 1, 0, 0);
+    VkDescriptorSet sets[] = {vk.resDescriptorSets.data[vk.currentFrame], vk.drawCmdDescriptorSets.data[vk.currentFrame]};
+    vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipelineLayout, 0, ArrayCount(sets), sets, 0, NULL);
+
+    // vkCmdDraw(cmdBuffer, ArrayCount(vertexBuffer), 1, 0, 0);
+    vkCmdDrawIndexed(cmdBuffer, ArrayCount(indexBuffer), 1, 0, 0, 0);
 
     vkCmdEndRenderPass(cmdBuffer);
 
@@ -520,6 +575,56 @@ void RecreateSwapchain() {
     CreateFramebuffers();
 }
 
+void CreateDescriptorSetLayout() {
+    {
+        VkDescriptorSetLayoutBinding uboBinding = {
+            .binding = 0,
+            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+            .descriptorCount = 1,
+            .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+            .pImmutableSamplers = NULL,
+        };
+
+        VkDescriptorSetLayoutBinding bindings[] = { uboBinding, };
+
+        VkDescriptorSetLayoutCreateInfo layoutInfo = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+            .bindingCount = ArrayCount(bindings),
+            .pBindings = bindings,  
+        };
+
+        if (vkCreateDescriptorSetLayout(vk.device, &layoutInfo, NULL, &vk.descriptorSetLayout) != VK_SUCCESS) {
+            printf("Failed to create descriptor set layout!\n");
+            DebugBreak();
+        }
+    }
+
+    {
+        VkDescriptorSetLayoutBinding drawCmdListBinding = {
+            .binding = 1,
+            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+            .descriptorCount = 1,
+            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+            .pImmutableSamplers = NULL,
+        };
+
+        VkDescriptorSetLayoutBinding bindings[] = { drawCmdListBinding, };
+
+        VkDescriptorSetLayoutCreateInfo layoutInfo = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+            .bindingCount = ArrayCount(bindings),
+            .pBindings = bindings,
+        };
+
+        if (vkCreateDescriptorSetLayout(vk.device, &layoutInfo, NULL, &vk.drawCmdDescriptorSetLayout) != VK_SUCCESS) {
+            printf("Failed to create descriptor set layout!\n");
+            DebugBreak();
+        }
+    }
+
+    
+}
+
 void CreatePipeline() {
     usize vertShaderCodeSize = 0;
     u8 *vertShaderCode = LoadFile("vert.spv", &vertShaderCodeSize);
@@ -618,7 +723,7 @@ void CreatePipeline() {
         .rasterizerDiscardEnable = VK_FALSE,
         .polygonMode = VK_POLYGON_MODE_FILL,
         .cullMode = VK_CULL_MODE_BACK_BIT,
-        .frontFace = VK_FRONT_FACE_CLOCKWISE,
+        .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
         .depthBiasEnable = VK_FALSE,
         .lineWidth = 1.0f,
     };
@@ -647,10 +752,12 @@ void CreatePipeline() {
         .pAttachments = &colorBlendAttachment,
     };
 
+    VkDescriptorSetLayout setLayouts[] = {vk.descriptorSetLayout, vk.drawCmdDescriptorSetLayout};
+
     VkPipelineLayoutCreateInfo pipelineLayoutInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .setLayoutCount = 0,
-        .pSetLayouts = NULL,
+        .setLayoutCount = ArrayCount(setLayouts),
+        .pSetLayouts = setLayouts,
         .pushConstantRangeCount = 0,
         .pPushConstantRanges = NULL,
     };
@@ -942,39 +1049,236 @@ u32 FindMemoryType(u32 typeFilter, VkMemoryPropertyFlags properties) {
     return 0;
 }
 
-void CreateVertexBuffer() {
+void CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer *buffer, VkDeviceMemory *memory) {
     VkBufferCreateInfo bufferInfo = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .size = sizeof(vertexBuffer),
-        .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+        .size = size,
+        .usage = usage,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
     };
 
-    if (vkCreateBuffer(vk.device, &bufferInfo, NULL, &vk.vertexBuffer) != VK_SUCCESS) {
-        printf("Failed to create vertex buffer!\n");
+    if (vkCreateBuffer(vk.device, &bufferInfo, NULL, buffer) != VK_SUCCESS) {
+        printf("Failed to create buffer\n");
         DebugBreak();
     }
 
     VkMemoryRequirements memRequirements;
-    vkGetBufferMemoryRequirements(vk.device, vk.vertexBuffer, &memRequirements);
+    vkGetBufferMemoryRequirements(vk.device, *buffer, &memRequirements);
 
     VkMemoryAllocateInfo allocInfo = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         .allocationSize = memRequirements.size,
-        .memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT),
+        .memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, properties),
     };
 
-    if (vkAllocateMemory(vk.device, &allocInfo, NULL, &vk.vertexBufferMemory) != VK_SUCCESS) {
-        printf("Failed to allocate GPU memory!\n");
+    if (vkAllocateMemory(vk.device, &allocInfo, NULL, memory) != VK_SUCCESS) {
+        printf("Failed to allocate buffer memory!\n");
         DebugBreak();
     }
 
-    vkBindBufferMemory(vk.device, vk.vertexBuffer, vk.vertexBufferMemory, 0);
+    vkBindBufferMemory(vk.device, *buffer, *memory, 0);
+}
+
+void CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size) {
+    VkCommandBufferAllocateInfo allocInfo = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+        .commandPool = vk.commandPool,
+        .commandBufferCount = 1,
+    };
+
+    VkCommandBuffer commandBuffer;
+    vkAllocateCommandBuffers(vk.device, &allocInfo, &commandBuffer);
+
+    VkCommandBufferBeginInfo beginInfo = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+    };
+
+    vkBeginCommandBuffer(commandBuffer, &beginInfo);
+
+    VkBufferCopy copyRegion = {
+        .srcOffset = 0,
+        .dstOffset = 0,
+        .size = size,
+    };
+    vkCmdCopyBuffer(commandBuffer, srcBuffer, dstBuffer, 1, &copyRegion);
+
+    vkEndCommandBuffer(commandBuffer);
+
+    VkSubmitInfo submitInfo = {
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1,
+        .pCommandBuffers = &commandBuffer,
+    };
+
+    vkQueueSubmit(vk.graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
+    vkQueueWaitIdle(vk.graphicsQueue);
+
+    vkFreeCommandBuffers(vk.device, vk.commandPool, 1, &commandBuffer);
+}
+
+void CreateVertexBuffer() {
+    VkDeviceSize bufferSize = sizeof(vertexBuffer);
+
+    VkBuffer stagingBuffer;
+    VkDeviceMemory stagingBufferMemory;
+    CreateBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &stagingBuffer, &stagingBufferMemory);
 
     void *data;
-    vkMapMemory(vk.device, vk.vertexBufferMemory, 0, bufferInfo.size, 0, &data);
+    vkMapMemory(vk.device, stagingBufferMemory, 0, bufferSize, 0, &data);
     MemoryCopy(vertexBuffer, data, sizeof(vertexBuffer));
-    vkUnmapMemory(vk.device, vk.vertexBufferMemory);
+    vkUnmapMemory(vk.device, stagingBufferMemory);
+
+    CreateBuffer(bufferSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &vk.vertexBuffer, &vk.vertexBufferMemory);
+
+    CopyBuffer(stagingBuffer, vk.vertexBuffer, bufferSize);
+
+    vkDestroyBuffer(vk.device, stagingBuffer, NULL);
+    vkFreeMemory(vk.device, stagingBufferMemory, NULL);
+}
+
+void CreateIndexBuffer() {
+    VkDeviceSize bufferSize = sizeof(indexBuffer);
+
+    VkBuffer stagingBuffer;
+    VkDeviceMemory stagingBufferMemory;
+    CreateBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &stagingBuffer, &stagingBufferMemory);
+
+    void *data;
+    vkMapMemory(vk.device, stagingBufferMemory, 0, bufferSize, 0, &data);
+    MemoryCopy(indexBuffer, data, sizeof(indexBuffer));
+    vkUnmapMemory(vk.device, stagingBufferMemory);
+
+    CreateBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &vk.indexBuffer, &vk.indexBufferMemory);
+
+    CopyBuffer(stagingBuffer, vk.indexBuffer, bufferSize);
+
+    vkDestroyBuffer(vk.device, stagingBuffer, NULL);
+    vkFreeMemory(vk.device, stagingBufferMemory, NULL);
+}
+
+void CreateUniformBuffers() {
+    VkDeviceSize bufferSize = sizeof(Vector2);
+
+    ArraySetLength(vk.uniformBuffers, INFLIGHT_FRAME_COUNT);
+    ArraySetLength(vk.uniformBuffersMemory, INFLIGHT_FRAME_COUNT);
+    ArraySetLength(vk.uniformBuffersMapped, INFLIGHT_FRAME_COUNT);
+
+    for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+        CreateBuffer(bufferSize, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.uniformBuffers.data[i], &vk.uniformBuffersMemory.data[i]);
+        vkMapMemory(vk.device, vk.uniformBuffersMemory.data[i], 0, bufferSize, 0, &vk.uniformBuffersMapped.data[i]);
+    }
+
+    bufferSize = sizeof(DrawCmdList);
+
+    ArraySetLength(vk.drawCmdBuffers, INFLIGHT_FRAME_COUNT);
+    ArraySetLength(vk.drawCmdBuffersMapped, INFLIGHT_FRAME_COUNT);
+    ArraySetLength(vk.drawCmdBuffersMemory, INFLIGHT_FRAME_COUNT);
+
+    for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+        CreateBuffer(bufferSize, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.drawCmdBuffers.data[i], &vk.drawCmdBuffersMemory.data[i]);
+        vkMapMemory(vk.device, vk.drawCmdBuffersMemory.data[i], 0, bufferSize, 0, &vk.drawCmdBuffersMapped.data[i]);
+    }
+}
+
+void CreateDescriptorPool() {
+    VkDescriptorPoolSize poolSize = {
+        .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT * 2,
+    };
+
+    VkDescriptorPoolCreateInfo poolInfo = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .poolSizeCount = 1,
+        .pPoolSizes = &poolSize,
+        .maxSets = (u32)INFLIGHT_FRAME_COUNT * 2,
+    };
+
+    if (vkCreateDescriptorPool(vk.device, &poolInfo, NULL, &vk.descriptorPool) != VK_SUCCESS) {
+        printf("Failed to create descriptor pool!\n");
+        DebugBreak();
+    }
+}
+
+void CreateDescriptorSets() {
+    {
+        VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT] = { vk.descriptorSetLayout, vk.descriptorSetLayout, };
+
+        VkDescriptorSetAllocateInfo allocInfo = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = vk.descriptorPool,
+            .descriptorSetCount = (s32)INFLIGHT_FRAME_COUNT,
+            .pSetLayouts = layouts,
+        };
+
+        ArraySetLength(vk.resDescriptorSets, INFLIGHT_FRAME_COUNT);
+        if (vkAllocateDescriptorSets(vk.device, &allocInfo, vk.resDescriptorSets.data) != VK_SUCCESS) {
+            printf("Failed to allocate descriptor sets!\n");
+            DebugBreak();
+        }
+
+        for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+            VkDescriptorBufferInfo bufferInfo = {
+                .buffer = vk.uniformBuffers.data[i],
+                .offset = 0,
+                .range = sizeof(Vector2),
+            };
+
+            VkWriteDescriptorSet descWrite = {
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = vk.resDescriptorSets.data[i],
+                .dstBinding = 0,
+                .dstArrayElement = 0,
+                .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                .descriptorCount = 1,
+                .pBufferInfo = &bufferInfo,
+                .pImageInfo = NULL,
+                .pTexelBufferView = NULL,
+            };
+
+            vkUpdateDescriptorSets(vk.device, 1, &descWrite, 0, NULL);
+        }
+    }
+
+    {
+        VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT] = { vk.drawCmdDescriptorSetLayout, vk.drawCmdDescriptorSetLayout, };
+
+        VkDescriptorSetAllocateInfo allocInfo = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = vk.descriptorPool,
+            .descriptorSetCount = (s32)INFLIGHT_FRAME_COUNT,
+            .pSetLayouts = layouts,
+        };
+
+        ArraySetLength(vk.drawCmdDescriptorSets, INFLIGHT_FRAME_COUNT);
+        if (vkAllocateDescriptorSets(vk.device, &allocInfo, vk.drawCmdDescriptorSets.data) != VK_SUCCESS) {
+            printf("Failed to allocate descriptor sets!\n");
+            DebugBreak();
+        }
+
+        for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+            VkDescriptorBufferInfo bufferInfo = {
+                .buffer = vk.drawCmdBuffers.data[i],
+                .offset = 0,
+                .range = sizeof(DrawCmdList),
+            };
+
+            VkWriteDescriptorSet descWrite = {
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = vk.drawCmdDescriptorSets.data[i],
+                .dstBinding = 1,
+                .dstArrayElement = 0,
+                .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                .descriptorCount = 1,
+                .pBufferInfo = &bufferInfo,
+                .pImageInfo = NULL,
+                .pTexelBufferView = NULL,
+            };
+
+            vkUpdateDescriptorSets(vk.device, 1, &descWrite, 0, NULL);
+        }
+    }
 }
 
 void InitializeVulkan(void) {
@@ -985,12 +1289,46 @@ void InitializeVulkan(void) {
     CreateSwapchain();
     CreateImageViews();
     CreateRenderPass();    
+    CreateDescriptorSetLayout();
     CreatePipeline();
     CreateFramebuffers();
     CreateCommandPool();
     CreateVertexBuffer();
+    CreateIndexBuffer();
+    CreateUniformBuffers();
+    CreateDescriptorPool();
+    CreateDescriptorSets();
     CreateCommandBuffers();
     CreateSyncObjects();
+}
+
+void UpdateUniformBuffer() {
+    u32 width, height;
+
+    GetFramebufferSize(&width, &height);
+
+    Vector2 resolution = {width, height};
+
+    MemoryCopy(&resolution, vk.uniformBuffersMapped.data[vk.currentFrame], sizeof(resolution));
+}
+
+void UpdateDrawCmdList() {
+    MemoryCopy(&vk.drawCmdList, vk.drawCmdBuffersMapped.data[vk.currentFrame], sizeof(vk.drawCmdList));
+
+    vk.drawCmdList.cmdCount = 0;
+}
+
+void DrawCircle(Vector2 pos, f32 radius, Vector4 color) {
+    DrawCmd cmd = {
+        .type = 1, // Not checked in the shader yet
+        .v1 = radius,
+        .p1 = pos,
+        .color = color,
+    };
+
+    if (vk.drawCmdList.cmdCount >= MAX_COMMAND_COUNT) return;
+
+    vk.drawCmdList.commands[vk.drawCmdList.cmdCount++] = cmd;
 }
 
 void DrawFrame() {
@@ -1011,6 +1349,14 @@ void DrawFrame() {
 
     vkResetCommandBuffer(vk.commandBuffers.data[vk.currentFrame], 0);
     RecordCommandBuffer(vk.commandBuffers.data[vk.currentFrame], imageIndex);
+
+    DrawCircle((Vector2){ 10, 10 }, 50, (Vector4){1, 1, 1, 1});
+    DrawCircle((Vector2){ 100, 200, }, 100, (Vector4){1, 0, 0, 1});
+    DrawCircle((Vector2){ 200, 200, }, 100, (Vector4){0, 1, 0, 1});
+    DrawCircle((Vector2){ 300, 200, }, 100, (Vector4){0, 0, 1, 1});
+
+    UpdateUniformBuffer();
+    UpdateDrawCmdList();
 
     VkSemaphore waitSemaphores[] = {vk.imageAvailableSemaphores.data[vk.currentFrame]};
     VkSemaphore signalSemaphores[] = {vk.renderFinishedSemaphores.data[vk.currentFrame]};
@@ -1061,7 +1407,23 @@ void DrawFrame() {
 
 void CloseVulkan(void) {
     vkDeviceWaitIdle(vk.device);
+
+    for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+        vkDestroyBuffer(vk.device, vk.uniformBuffers.data[i], NULL);
+        vkFreeMemory(vk.device, vk.uniformBuffersMemory.data[i], NULL);
+    }
+
+    ArrayFree(vk.uniformBuffers);
+    ArrayFree(vk.uniformBuffersMapped);
+    ArrayFree(vk.uniformBuffersMemory);
+
+    vkDestroyDescriptorPool(vk.device, vk.descriptorPool, NULL);
+    ArrayFree(vk.resDescriptorSets);
+    vkDestroyDescriptorSetLayout(vk.device, vk.descriptorSetLayout, NULL);
     
+    vkDestroyBuffer(vk.device, vk.indexBuffer, NULL);
+    vkFreeMemory(vk.device, vk.indexBufferMemory, NULL);
+
     vkDestroyBuffer(vk.device, vk.vertexBuffer, NULL);
     vkFreeMemory(vk.device, vk.vertexBufferMemory, NULL);
 
