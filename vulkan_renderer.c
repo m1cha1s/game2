@@ -8,6 +8,7 @@
 // TODO: Remove these pesky libs
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <vulkan/vulkan.h>
 
@@ -26,6 +27,7 @@ typedef struct {
     Vector2 p2;
     u8 _padding2[8];
     Vector4 color;
+    Vector4 color2;
     // u8 _padding3[8];
 } DrawCmd;
 
@@ -602,7 +604,7 @@ void CreateDescriptorSetLayout() {
     {
         VkDescriptorSetLayoutBinding drawCmdListBinding = {
             .binding = 1,
-            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             .descriptorCount = 1,
             .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
             .pImmutableSamplers = NULL,
@@ -1177,7 +1179,7 @@ void CreateUniformBuffers() {
     ArraySetLength(vk.drawCmdBuffersMemory, INFLIGHT_FRAME_COUNT);
 
     for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-        CreateBuffer(bufferSize, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.drawCmdBuffers.data[i], &vk.drawCmdBuffersMemory.data[i]);
+        CreateBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.drawCmdBuffers.data[i], &vk.drawCmdBuffersMemory.data[i]);
         vkMapMemory(vk.device, vk.drawCmdBuffersMemory.data[i], 0, bufferSize, 0, &vk.drawCmdBuffersMapped.data[i]);
     }
 }
@@ -1185,13 +1187,20 @@ void CreateUniformBuffers() {
 void CreateDescriptorPool() {
     VkDescriptorPoolSize poolSize = {
         .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT * 2,
+        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT,
     };
+
+    VkDescriptorPoolSize drawCmdPoolSize = {
+        .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT,
+    };
+
+    VkDescriptorPoolSize poolSizes[] = {poolSize, drawCmdPoolSize};
 
     VkDescriptorPoolCreateInfo poolInfo = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .poolSizeCount = 1,
-        .pPoolSizes = &poolSize,
+        .poolSizeCount = ArrayCount(poolSizes),
+        .pPoolSizes = poolSizes,
         .maxSets = (u32)INFLIGHT_FRAME_COUNT * 2,
     };
 
@@ -1269,7 +1278,7 @@ void CreateDescriptorSets() {
                 .dstSet = vk.drawCmdDescriptorSets.data[i],
                 .dstBinding = 1,
                 .dstArrayElement = 0,
-                .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                 .descriptorCount = 1,
                 .pBufferInfo = &bufferInfo,
                 .pImageInfo = NULL,
@@ -1281,7 +1290,7 @@ void CreateDescriptorSets() {
     }
 }
 
-void InitializeVulkan(void) {
+void RendererBegin(void) {
     CreateInstance();
     CreateSurface();
     PickPhysicalDevice();    
@@ -1320,7 +1329,7 @@ void UpdateDrawCmdList() {
 
 void DrawCircle(Vector2 pos, f32 radius, Vector4 color) {
     DrawCmd cmd = {
-        .type = 1, // Not checked in the shader yet
+        .type = 0, // Not checked in the shader yet
         .v1 = radius,
         .p1 = pos,
         .color = color,
@@ -1331,7 +1340,38 @@ void DrawCircle(Vector2 pos, f32 radius, Vector4 color) {
     vk.drawCmdList.commands[vk.drawCmdList.cmdCount++] = cmd;
 }
 
-void DrawFrame() {
+void DrawLine(Vector2 p1, Vector2 p2, f32 thickness, Vector4 color) {
+    DrawCmd cmd = {
+        .type = 1, // Not checked in the shader yet
+        .v1 = thickness,
+        .p1 = p1,
+        .p2 = p2,
+        .color = color,
+    };
+
+    if (vk.drawCmdList.cmdCount >= MAX_COMMAND_COUNT) return;
+
+    vk.drawCmdList.commands[vk.drawCmdList.cmdCount++] = cmd;
+}
+
+void DrawRoundedRect(Vector2 p1, Vector2 dims, Vector4 roundeness, Vector4 color) {
+    dims = Vector2Scale(dims, 0.5f);
+    p1 = Vector2Add(p1, dims);
+
+    DrawCmd cmd = {
+        .type = 2, // Not checked in the shader yet
+        .p1 = p1,
+        .p2 = dims,
+        .color = color,
+        .color2 = roundeness,
+    };
+
+    if (vk.drawCmdList.cmdCount >= MAX_COMMAND_COUNT) return;
+
+    vk.drawCmdList.commands[vk.drawCmdList.cmdCount++] = cmd;
+}
+
+void RendererSubmitFrame() {
     vkWaitForFences(vk.device, 1, &vk.inFlightFences.data[vk.currentFrame], VK_TRUE, UINT64_MAX);
 
     u32 imageIndex;
@@ -1349,11 +1389,6 @@ void DrawFrame() {
 
     vkResetCommandBuffer(vk.commandBuffers.data[vk.currentFrame], 0);
     RecordCommandBuffer(vk.commandBuffers.data[vk.currentFrame], imageIndex);
-
-    DrawCircle((Vector2){ 10, 10 }, 50, (Vector4){1, 1, 1, 1});
-    DrawCircle((Vector2){ 100, 200, }, 100, (Vector4){1, 0, 0, 1});
-    DrawCircle((Vector2){ 200, 200, }, 100, (Vector4){0, 1, 0, 1});
-    DrawCircle((Vector2){ 300, 200, }, 100, (Vector4){0, 0, 1, 1});
 
     UpdateUniformBuffer();
     UpdateDrawCmdList();
@@ -1405,7 +1440,7 @@ void DrawFrame() {
     vk.currentFrame = (vk.currentFrame + 1) % INFLIGHT_FRAME_COUNT;
 }
 
-void CloseVulkan(void) {
+void RendererEnd(void) {
     vkDeviceWaitIdle(vk.device);
 
     for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {

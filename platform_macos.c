@@ -1076,7 +1076,7 @@ main(int argc, char **argv)
     
     objc_msgSend_void_id(window, sel("setDelegate:"), wdg);
 
-    InitializeVulkan();
+    RendererBegin();
 
     id contentView = objc_msgSend_id(window, sel("contentView"));
 
@@ -1140,7 +1140,7 @@ main(int argc, char **argv)
     NSSize s = OSX_ContentBackingSize(window);
     frameInfo.resolution = (Vector2){s.width, s.height};
 
-    /* GameInit(); */
+    GameInit();
     
     while (!shouldTerminate) {
         OSX_PopPool(autoreleasePool);
@@ -1174,8 +1174,6 @@ main(int argc, char **argv)
         } while (event != 0 || !visible);
         
         objc_msgSend_void(NSApp, sel("updateWindows"));
-//        objc_msgSend_void(openglContext, sel("update"));
-//        objc_msgSend_void(openglContext, sel("makeCurrentContext"));
         
         OSX_UpdateGamepads();
 
@@ -1183,12 +1181,8 @@ main(int argc, char **argv)
         frameInfo.resolution = (Vector2){s.width, s.height};
 
         { // The game side of stuff
-            /* GameUpdateAndRender(&frameInfo); */
-            DrawFrame();
+            GameUpdateAndRender(&frameInfo);
         }
-        
-//        objc_msgSend_void(openglContext, sel("flushBuffer"));
-//        objc_msgSend_void(class("NSOpenGLContext"), sel("clearCurrentContext"));
         
         u64 frameEnd = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         deltaTimeNs = frameEnd - prevTimestamp;
@@ -1202,7 +1196,7 @@ main(int argc, char **argv)
     
     // Potentially unhide the cursor
 
-    CloseVulkan();
+    RendererEnd();
 
     objc_msgSend_void(wdg, sel("release"));
 //    objc_msgSend_void(openglContext, sel("release"));

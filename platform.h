@@ -28,6 +28,10 @@ typedef struct Vector2 {
     f32 x, y;
 } Vector2;
 
+Vector2 Vector2Add(Vector2 a, Vector2 b);
+Vector2 Vector2Sub(Vector2 a, Vector2 b);
+Vector2 Vector2Scale(Vector2 a, f32 scale);
+
 typedef struct Vector4 {
     f32 x, y, z, w;
 } Vector4;
