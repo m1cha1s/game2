@@ -17,7 +17,7 @@ void GameUpdateAndRender(FrameInfo *info) {
 
     DrawCircle(pos, 50, (Vector4){ 1, 0, 0, 1 });
 
-    DrawRoundedRect((Vector2){200, 200}, (Vector2){200, 200}, (Vector4){0,0,0,0}, (Vector4){0, 1, 0, 1}, DRAW_CMD_FLAGS_USE_TEXTURE);
+    DrawRoundedRect((Vector2){200, 200}, (Vector2){200, 200}, (Vector4){0,0,0,0}, (Vector4){0, 1, 0, 1}, DRAW_CMD_FLAGS_USE_TEXTURE | DRAW_CMD_FLAGS_COLOR_SINGLE_COMPONENT);
 
     RendererSubmitFrame();
 }

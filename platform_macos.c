@@ -286,6 +286,7 @@ VkResult CreateWindowSurface(VkInstance instance, const VkAllocationCallbacks *a
         return VK_ERROR_EXTENSION_NOT_PRESENT;
     }
 
+    objc_msgSend_void_id(vkLayer, sel("setContentsScale:"), objc_msgSend_id(window, sel("backingScaleFactor")));
     id view = objc_msgSend_id(window, sel("contentView"));
     objc_msgSend_void_id(view, sel("setLayer:"), vkLayer);
     objc_msgSend_t(void, BOOL)(view, sel("setWantsLayer:"), YES);
@@ -1001,6 +1002,14 @@ OSX_HandleEvents(id window, id event)
     }
 }
 
+b32 osx_initialized = false;
+
+void OSX_WindowDidResize(id self, SEL sel, id notification) {
+    if (!osx_initialized) return;
+
+    GameUpdateAndRender(&frameInfo);
+}
+
 int
 main(int argc, char **argv) 
 {
@@ -1057,6 +1066,7 @@ main(int argc, char **argv)
     addIvar(windowDelegateClass, "visible", sizeof(NSUInteger), NSUIntegerEncoding);
     addMethod(windowDelegateClass, "windowWillClose:", OSX_WindowWillClose, "v@:@");
     addMethod(windowDelegateClass, "windowDidEnterFullscreen:", OSX_WindowDidEnterFullscreen, "v@:@");
+    addMethod(windowDelegateClass, "windowDidResize:", OSX_WindowDidResize, "v@:@");
     addMethod(windowDelegateClass, "mouseEntered:", OSX_MouseEntered, "v@:@");
     addMethod(windowDelegateClass, "mouseExited:", OSX_MouseExited, "v@:@");
     
@@ -1080,39 +1090,6 @@ main(int argc, char **argv)
 
     id contentView = objc_msgSend_id(window, sel("contentView"));
 
-#if 0
-    b32 retina = true;
-    objc_msgSend_void_bool(contentView, sel("setWantsBestResolutionOpenGLSurface:"), retina);
-    
-    NSPoint point = {20,20};
-    objc_msgSend_t(void, NSPoint)(window, sel("cascadeTopLeftFromPoint:"), point);
-    
-    const char *title = "game2";
-    id titleString =
-        objc_msgSend_t(id, const char *)(class("NSString"), sel("stringWithUTF8String:"), title);
-    objc_msgSend_void_id(window, sel("setTitle:"), titleString);
-    
-    u32 glAttribs[] = {
-        8, 24,
-        11, 8,
-        5,
-        73,
-        //        72,    // NSOpenGLPFANoRecovery
-        //        55, 1, // NSOpenGLPFASampleBuffers, 1,
-        //        56, 4, // NSOpenGLPFASamples, 4,
-        99, 0x4100,
-        0,
-    };
-    
-    id pixelFormat = objc_alloc("NSOpenGLPixelFormat");
-    pixelFormat = objc_msgSend_t(id, const u32 *)(pixelFormat, sel("initWithAttributes:"), glAttribs);
-    objc_msgSend_void(pixelFormat, sel("autorelease"));
-    
-    id openglContext = objc_alloc("NSOpenGLContext");
-    openglContext = objc_msgSend_t(id, id, id)(openglContext, sel("initWithFormat:shareContext:"), pixelFormat, nil);
-    objc_msgSend_void_id(openglContext, sel("setView:"), contentView);
-#endif
-
     objc_msgSend_void_id(window, sel("makeKeyAndOrderFront:"), window);
     objc_msgSend_void_bool(window, sel("setAcceptsMouseMovedEvents:"), YES);
 
@@ -1129,9 +1106,7 @@ main(int argc, char **argv)
         trackingArea = objc_msgSend_t(id, NSRect, int, id, id)(trackingArea, sel("initWithRect:options:owner:userInfo:"), rect, trackingFlags, wdg, 0);
         objc_msgSend_void_id(contentView, sel("addTrackingArea:"), trackingArea);
     }
-    
-//    objc_msgSend_void(openglContext, sel("makeCurrentContext"));
-    
+
     u64 prevTimestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     u64 deltaTimeNs = 0;
     
@@ -1141,6 +1116,8 @@ main(int argc, char **argv)
     frameInfo.resolution = (Vector2){s.width, s.height};
 
     GameInit();
+
+    osx_initialized = true;
     
     while (!shouldTerminate) {
         OSX_PopPool(autoreleasePool);
@@ -1160,6 +1137,7 @@ main(int argc, char **argv)
         
         id event = 0;
         BOOL visible = false;
+        s32 maxEventsPerFrame = 256;
         
         do {
             event = objc_msgSend_t(id, NSUInteger, id, id, BOOL)(NSApp, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), eventMask, nil, NSDefaultRunLoopMode, YES);
@@ -1171,7 +1149,8 @@ main(int argc, char **argv)
             {
                 visible = OSX_IsWindowVisible(window);
             }
-        } while (event != 0 || !visible);
+            maxEventsPerFrame--;
+        } while (event != 0 || !visible && maxEventsPerFrame > 0);
         
         objc_msgSend_void(NSApp, sel("updateWindows"));
         

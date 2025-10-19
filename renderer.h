@@ -8,7 +8,7 @@ void RendererEnd();
 
 void RendererSubmitFrame();
 
-#define DRAW_CMD_FLAGS_USE_TEXTURE 0x1
+#include "renderer_defines.h"
 
 void DrawCircle(Vector2 pos, f32 radius, Vector4 color);
 void DrawLine(Vector2 p1, Vector2 p2, f32 thickness, Vector4 color);

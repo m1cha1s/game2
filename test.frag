@@ -6,7 +6,7 @@ layout(location = 0) in vec2 uv;
 
 layout(location = 0) out vec4 outColor;
 
-#define DRAW_CMD_FLAGS_USE_TEXTURE 0x1
+#include "renderer_defines.h"
 
 struct DrawCmd {
     uint type;
@@ -53,11 +53,11 @@ void main() {
         vec4 thingColor = commands[i].color;
         vec2 texcoord = vec2(0);
 
-        if (commands[i].type == 0) {
+        if (commands[i].type == DRAW_CMD_CIRCLE) {
             distance = CircleSDF(commands[i].p1, commands[i].v1, uv);
-        } else if (commands[i].type == 1) {
+        } else if (commands[i].type == DRAW_CMD_LINE) {
             distance = LineSDF(commands[i].p1, commands[i].p2, commands[i].v1, uv);
-        } else if (commands[i].type == 2) {
+        } else if (commands[i].type == DRAW_CMD_ROUNDED_RECT) {
             vec2 halfDims = commands[i].p2/2;
             distance = RoundedRectSDF(commands[i].p1+halfDims, halfDims, commands[i].color2, uv);
             
@@ -67,7 +67,11 @@ void main() {
         }
 
         if ((commands[i].flags & DRAW_CMD_FLAGS_USE_TEXTURE) == DRAW_CMD_FLAGS_USE_TEXTURE) {
-            thingColor = texture(fontTexture, texcoord);
+            thingColor = texture(fontTexture, clamp(texcoord, 0, 1));
+        }
+
+        if ((commands[i].flags & DRAW_CMD_FLAGS_COLOR_SINGLE_COMPONENT) == DRAW_CMD_FLAGS_COLOR_SINGLE_COMPONENT) {
+            thingColor = vec4(thingColor.xxx, 1);
         }
 
         color = mix(color, thingColor, clamp(1-distance, 0, 1));
