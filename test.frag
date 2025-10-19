@@ -6,8 +6,11 @@ layout(location = 0) in vec2 uv;
 
 layout(location = 0) out vec4 outColor;
 
+#define DRAW_CMD_FLAGS_USE_TEXTURE 0x1
+
 struct DrawCmd {
     uint type;
+    uint flags;
     float v1;
     vec2 p1;
     vec2 p2;
@@ -15,10 +18,12 @@ struct DrawCmd {
     vec4 color2;
 };
 
-layout(std140, set=1, binding=1) readonly buffer DrawCmdList {
+layout(std140, binding=1) readonly buffer DrawCmdList {
     uint commandCount;
     DrawCmd commands[];
 };
+
+layout(binding=2) uniform sampler2D fontTexture;
 
 float CircleSDF(vec2 center, float radius, vec2 samplePos) {
     return length(samplePos-center) - radius;
@@ -45,16 +50,27 @@ void main() {
 
     for (uint i = 0u; i < commandCount; i++) {
         float distance = 0;
+        vec4 thingColor = commands[i].color;
+        vec2 texcoord = vec2(0);
+
         if (commands[i].type == 0) {
             distance = CircleSDF(commands[i].p1, commands[i].v1, uv);
         } else if (commands[i].type == 1) {
             distance = LineSDF(commands[i].p1, commands[i].p2, commands[i].v1, uv);
         } else if (commands[i].type == 2) {
-            distance = RoundedRectSDF(commands[i].p1, commands[i].p2, commands[i].color2, uv);
+            vec2 halfDims = commands[i].p2/2;
+            distance = RoundedRectSDF(commands[i].p1+halfDims, halfDims, commands[i].color2, uv);
+            
+            texcoord = (uv - commands[i].p1)/commands[i].p2;
         } else {
             continue;
         }
-        color = mix(color, commands[i].color, clamp(1-distance, 0, 1));
+
+        if ((commands[i].flags & DRAW_CMD_FLAGS_USE_TEXTURE) == DRAW_CMD_FLAGS_USE_TEXTURE) {
+            thingColor = texture(fontTexture, texcoord);
+        }
+
+        color = mix(color, thingColor, clamp(1-distance, 0, 1));
     }
 
     //if (a == 0) color = vec4(1, 0, 0, 1);
