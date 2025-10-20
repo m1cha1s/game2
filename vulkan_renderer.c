@@ -1729,10 +1729,10 @@ Vector2 MeasureCStr(const char *cstr) {
     return (Vector2){pos.x, maxHeight};
 }
 
-void DrawRoundedRectLoop(Vector2 p1, Vector2 dims, Vector4 roundeness, Vector4 color, f32 loopWidth) {
+void DrawRoundedRectLoop(Vector2 p1, Vector2 dims, Vector4 roundeness, Vector4 color, f32 loopWidth, u32 flags) {
     DrawCmd cmd = {
             .type = DRAW_CMD_ROUNDED_RECT, // Not checked in the shader yet
-            .flags = DRAW_CMD_FLAGS_ANNULAR,
+            .flags = DRAW_CMD_FLAGS_ANNULAR | flags,
             .p1 = p1,
             .p2 = dims,
             .v2 = loopWidth,

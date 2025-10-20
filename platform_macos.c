@@ -292,6 +292,9 @@ VkResult CreateWindowSurface(VkInstance instance, const VkAllocationCallbacks *a
         return VK_ERROR_EXTENSION_NOT_PRESENT;
     }
 
+    void *colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+
+    objc_msgSend_void_id(vkLayer, sel("setColorspace:"), colorSpace);
     objc_msgSend_void_id(vkLayer, sel("setContentsScale:"), objc_msgSend_id(window, sel("backingScaleFactor")));
     id view = objc_msgSend_id(window, sel("contentView"));
     objc_msgSend_void_id(view, sel("setLayer:"), vkLayer);

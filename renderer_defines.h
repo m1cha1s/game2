@@ -6,11 +6,12 @@
 #define DRAW_CMD_ROUNDED_RECT     2
 #define DRAW_CMD_RECT_SUB_TEXTURE 3
 
-#define DRAW_CMD_FLAGS_USE_TEXTURE            0x1
-#define DRAW_CMD_FLAGS_COLOR_SINGLE_COMPONENT 0x2
-#define DRAW_CMD_FLAGS_SHADOW                 0x4
-#define DRAW_CMD_FLAGS_ALPHA_MASK             0x8
-#define DRAW_CMD_FLAGS_TINT                   0x16
-#define DRAW_CMD_FLAGS_ANNULAR                0x32
+#define DRAW_CMD_FLAGS_USE_TEXTURE            (1u<<0)
+#define DRAW_CMD_FLAGS_COLOR_SINGLE_COMPONENT (1u<<1)
+#define DRAW_CMD_FLAGS_SHADOW                 (1u<<2)
+#define DRAW_CMD_FLAGS_ALPHA_MASK             (1u<<3)
+#define DRAW_CMD_FLAGS_TINT                   (1u<<4)
+#define DRAW_CMD_FLAGS_ANNULAR                (1u<<5)
+#define DRAW_CMD_FLAGS_SHADOW_FLIP            (1u<<6)
 
 #endif

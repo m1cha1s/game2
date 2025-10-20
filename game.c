@@ -29,7 +29,7 @@ b32 IsPointInRect(Vector2 point, Vector2 pos, Vector2 dims) {
 
 b32 TextButton(const char *text, Vector2 pos) {
     Vector2 dims = MeasureCStr(text);
-    float padding = 10;
+    float padding = 20;
     Vector2 textPos = Vector2Add(pos, Vector2Add((Vector2){0, dims.y}, (Vector2){padding, padding}));
     dims = Vector2Add(dims, (Vector2){2*padding, 2*padding});
 
@@ -38,16 +38,17 @@ b32 TextButton(const char *text, Vector2 pos) {
     b32 released = IsMouseButtonReleased(MouseButtonLeft);
     b32 triggered = hover && released;
 
-    Vector4 colorNormal = ColorFromHex(0xb0ded8ff);
-    Vector4 colorPressed = ColorFromHex(0x8bb1b5ff);
-    Vector4 rimColor = ColorFromHex(0x004932ff);
+    Vector4 colorNormal = ColorFromHex(0xE06B80FF);
+    Vector4 rimColor = ColorFromHex(0xCD2C58FF);
+    Vector4 fontColor = ColorFromHex(0x5a1320ff);// ColorFromHex(0xFFE6D4FF);
 
     Vector4 roundness = {10, 10, 10, 10};
 
-    DrawRoundedRect(pos, dims, roundness, hover ? colorPressed : colorNormal, 0);
-    DrawRoundedRectLoop(pos, dims, roundness, rimColor, 2);
-//    DrawCStr(textPos, 50, msg, (Vector4){165/255.f, 83/255.f, 204/255.f, 1.f});
-    DrawCStr(textPos, 50, text, (Vector4){0,0,0, 1.f});
+    u32 flags = DRAW_CMD_FLAGS_SHADOW;
+    if (down && hover) flags |= DRAW_CMD_FLAGS_SHADOW_FLIP;
+    DrawRoundedRect(pos, dims, roundness, colorNormal, flags);
+    DrawRoundedRectLoop(pos, dims, roundness, rimColor, 2, DRAW_CMD_FLAGS_SHADOW);
+    DrawCStr(textPos, 50, text, fontColor);
 
     return triggered;
 }
@@ -56,9 +57,12 @@ void GameUpdateAndRender(FrameInfo *info) {
     Vector2 delta = Vector2Scale(info->gamepads[0].leftJoystick, 1000*info->deltaTime);
     pos = Vector2Add((Vector2){delta.x, -delta.y}, pos);
 
-    DrawCircle(pos, 50, (Vector4){ 1, 0, 0, 1 });
+//    DrawRoundedRect((Vector2){200, 200}, (Vector2){200, 200}, (Vector4){0,0,0,0}, (Vector4){0, 1, 0, 1}, DRAW_CMD_FLAGS_USE_TEXTURE);
 
-    DrawRoundedRect((Vector2){200, 200}, (Vector2){200, 200}, (Vector4){0,0,0,0}, (Vector4){0, 1, 0, 1}, DRAW_CMD_FLAGS_USE_TEXTURE | DRAW_CMD_FLAGS_COLOR_SINGLE_COMPONENT);
+    u32 width, height;
+    GetFramebufferSize(&width, &height);
+
+    DrawRoundedRect((Vector2){0}, (Vector2){width, height}, (Vector4){0}, ColorFromHex(0xE06B80FF), 0);
 
     if (TextButton("Press me", (Vector2){200, 200})) {
         printf("Hello there!\n");
