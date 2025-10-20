@@ -68,6 +68,11 @@ void GameUpdateAndRender(FrameInfo *info) {
         printf("Hello there!\n");
     }
 
+    f64 currentTimeS = info->currentTimeNs/1e9;
+    Vector4 cursorColor = {1, 1, 1, (1+sin(currentTimeS*10))*0.5};
+
+    DrawRoundedRectLoop(GetMousePosition(), (Vector2){200, 200}, (Vector4){10,10,10,10}, cursorColor, 10, 0);
+
     const char *msg = "Hello";
 
 

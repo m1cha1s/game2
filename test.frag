@@ -162,7 +162,7 @@ void main() {
 
         thingColor = mix(thingColor, shadeColor, shadeBlend * shadeValue);
         thingColor = mix(thingColor, highlightColor, shadeBlend * highlightValue);
-        color = mix(color, thingColor, blend);
+        color = mix(color, thingColor, blend*thingColor.w);
 //        color = mix(color, vec4(shadeValue, shadeBlend, 0, 1), blend);
     }
 
