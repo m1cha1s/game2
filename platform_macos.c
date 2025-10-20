@@ -1280,3 +1280,15 @@ Vector2 GetMousePosition(void) {
 b32 IsMouseButtonPressed(MouseButton button) {
     return mouseButtons[button].changed && mouseButtons[button].down;
 }
+
+b32 IsMouseButtonReleased(MouseButton button) {
+    return mouseButtons[button].changed && !mouseButtons[button].down;
+}
+
+b32 IsMouseButtonDown(MouseButton button) {
+    return mouseButtons[button].down;
+}
+
+b32 IsMouseButtonUp(MouseButton button) {
+    return !mouseButtons[button].down;
+}

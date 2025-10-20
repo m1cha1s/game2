@@ -132,6 +132,9 @@ b32 DidFramebufferResize(void);
 Slice(Gamepad) GetGamepads(void);
 Vector2 GetMousePosition(void);
 b32 IsMouseButtonPressed(MouseButton button);
+b32 IsMouseButtonReleased(MouseButton button);
+b32 IsMouseButtonDown(MouseButton button);
+b32 IsMouseButtonUp(MouseButton button);
 
 u8 *LoadFile(const char *path, usize *size);
 

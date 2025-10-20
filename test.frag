@@ -12,6 +12,7 @@ struct DrawCmd {
     uint type;
     uint flags;
     float v1;
+    float v2;
     vec2 p1;
     vec2 p2;
     vec4 color;
@@ -78,6 +79,10 @@ void main() {
             texcoord = Map(texcoord, vec2(0), vec2(1), commands[i].color2.xy, commands[i].color2.zw);
         } else {
             continue;
+        }
+
+        if ((commands[i].flags & DRAW_CMD_FLAGS_ANNULAR) == DRAW_CMD_FLAGS_ANNULAR) {
+            distance = abs(distance) - commands[i].v2;
         }
 
         if ((commands[i].flags & DRAW_CMD_FLAGS_USE_TEXTURE) == DRAW_CMD_FLAGS_USE_TEXTURE) {

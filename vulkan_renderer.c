@@ -15,6 +15,8 @@
 
 #include <vulkan/vulkan.h>
 
+#include "renderer_defines.h"
+
 #define INFLIGHT_FRAME_COUNT 2
 #define MAX_COMMAND_COUNT 256
 
@@ -26,7 +28,7 @@ typedef struct {
     u32 type;
     u32 flags;
     f32 v1;
-    u32 _padding;
+    f32 v2;
     Vector2 p1;
     // u8 _padding[];
     Vector2 p2;
@@ -1725,4 +1727,20 @@ Vector2 MeasureCStr(const char *cstr) {
     }
 
     return (Vector2){pos.x, maxHeight};
+}
+
+void DrawRoundedRectLoop(Vector2 p1, Vector2 dims, Vector4 roundeness, Vector4 color, f32 loopWidth) {
+    DrawCmd cmd = {
+            .type = DRAW_CMD_ROUNDED_RECT, // Not checked in the shader yet
+            .flags = DRAW_CMD_FLAGS_ANNULAR,
+            .p1 = p1,
+            .p2 = dims,
+            .v2 = loopWidth,
+            .color = color,
+            .color2 = roundeness,
+    };
+
+    if (vk.drawCmdList.cmdCount >= MAX_COMMAND_COUNT) return;
+
+    vk.drawCmdList.commands[vk.drawCmdList.cmdCount++] = cmd;
 }

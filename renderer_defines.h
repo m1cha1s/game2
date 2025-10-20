@@ -11,5 +11,6 @@
 #define DRAW_CMD_FLAGS_SHADOW                 0x4
 #define DRAW_CMD_FLAGS_ALPHA_MASK             0x8
 #define DRAW_CMD_FLAGS_TINT                   0x16
+#define DRAW_CMD_FLAGS_ANNULAR                0x32
 
 #endif

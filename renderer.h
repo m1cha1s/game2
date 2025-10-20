@@ -16,5 +16,6 @@ void DrawRoundedRect(Vector2 p1, Vector2 dims, Vector4 roundeness, Vector4 color
 void DrawCodepoint(Vector2 *pos, float height, s32 codepoint, Vector4 color);
 void DrawCStr(Vector2 pos, float height, const char *cstr, Vector4 color);
 Vector2 MeasureCStr(const char *cstr);
+void DrawRoundedRectLoop(Vector2 p1, Vector2 dims, Vector4 roundeness, Vector4 color, f32 loopWidth);
 
 #endif
