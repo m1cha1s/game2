@@ -1215,7 +1215,7 @@ void CreateDescriptorPool() {
         .descriptorCount = (u32)INFLIGHT_FRAME_COUNT,
     };
 
-    VkDescriptorPoolSize poolSizes[] = {poolSize, drawCmdPoolSize};
+    VkDescriptorPoolSize poolSizes[] = {poolSize, drawCmdPoolSize, fontSamplerSize };
 
     VkDescriptorPoolCreateInfo poolInfo = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
@@ -1678,4 +1678,51 @@ void RendererEnd(void) {
     vkDestroyDevice(vk.device, NULL);
     vkDestroySurfaceKHR(vk.instance, vk.surface, NULL);
     vkDestroyInstance(vk.instance, NULL);
+}
+
+void DrawCodepoint(Vector2 *pos, float height, s32 codepoint, Vector4 color) {
+    if (codepoint < 32 || codepoint > 32+96) {
+        return;
+    }
+    stbtt_aligned_quad q;
+    stbtt_GetBakedQuad(vk.charData, 512,512, codepoint-32, &pos->x,&pos->y,&q,1);
+
+    DrawCmd cmd = {
+            .type = DRAW_CMD_RECT_SUB_TEXTURE,
+            .flags = DRAW_CMD_FLAGS_USE_TEXTURE | DRAW_CMD_FLAGS_COLOR_SINGLE_COMPONENT | DRAW_CMD_FLAGS_ALPHA_MASK | DRAW_CMD_FLAGS_TINT,
+            .p1 = {q.x0, q.y0},
+            .p2 = {q.x1-q.x0,q.y1-q.y0},
+            .color = color,
+            .color2 = {q.s0,q.t0,q.s1,q.t1},
+    };
+
+    if (vk.drawCmdList.cmdCount >= MAX_COMMAND_COUNT) return;
+
+    vk.drawCmdList.commands[vk.drawCmdList.cmdCount++] = cmd;
+}
+
+void DrawCStr(Vector2 pos, float height, const char *cstr, Vector4 color) {
+    while (*cstr) {
+        DrawCodepoint(&pos, height, *cstr, color);
+        ++cstr;
+    }
+}
+
+Vector2 MeasureCStr(const char *cstr) {
+    Vector2 pos = {0};
+    float maxHeight = 0;
+    while (*cstr) {
+        if (*cstr < 32 || *cstr > 32+96) {
+            continue;
+        }
+        stbtt_aligned_quad q;
+        stbtt_GetBakedQuad(vk.charData, 512,512, *cstr-32, &pos.x,&pos.y,&q,1);
+
+        float height = q.y1-q.y0;
+        maxHeight = Max(maxHeight, height);
+
+        ++cstr;
+    }
+
+    return (Vector2){pos.x, maxHeight};
 }

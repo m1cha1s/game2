@@ -45,6 +45,14 @@ float RoundedRectSDF(vec2 pos, vec2 halfDims, vec4 roundeness, vec2 samplePos) {
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - roundeness.x;
 }
 
+float Map(float value, float inMin, float inMax, float outMin, float outMax) {
+    return outMin + (outMax - outMin) * (value - inMin) / (inMax - inMin);
+}
+
+vec2 Map(vec2 value, vec2 inMin, vec2 inMax, vec2 outMin, vec2 outMax) {
+    return outMin + (outMax - outMin) * (value - inMin) / (inMax - inMin);
+}
+
 void main() {
     vec4 color = vec4(0, 0, 0, 1);
 
@@ -60,8 +68,14 @@ void main() {
         } else if (commands[i].type == DRAW_CMD_ROUNDED_RECT) {
             vec2 halfDims = commands[i].p2/2;
             distance = RoundedRectSDF(commands[i].p1+halfDims, halfDims, commands[i].color2, uv);
-            
+
             texcoord = (uv - commands[i].p1)/commands[i].p2;
+        } else if (commands[i].type == DRAW_CMD_RECT_SUB_TEXTURE) {
+            vec2 halfDims = commands[i].p2/2;
+            distance = RoundedRectSDF(commands[i].p1+halfDims, halfDims, vec4(0), uv);
+
+            texcoord = (uv - commands[i].p1)/commands[i].p2;
+            texcoord = Map(texcoord, vec2(0), vec2(1), commands[i].color2.xy, commands[i].color2.zw);
         } else {
             continue;
         }
@@ -71,7 +85,15 @@ void main() {
         }
 
         if ((commands[i].flags & DRAW_CMD_FLAGS_COLOR_SINGLE_COMPONENT) == DRAW_CMD_FLAGS_COLOR_SINGLE_COMPONENT) {
-            thingColor = vec4(thingColor.xxx, 1);
+            thingColor = vec4(thingColor.xxxx);
+        }
+
+        if ((commands[i].flags & DRAW_CMD_FLAGS_TINT) == DRAW_CMD_FLAGS_TINT) {
+            thingColor.xyz = mix(thingColor.xyz, commands[i].color.xyz, commands[i].color.w);
+        }
+
+        if ((commands[i].flags & DRAW_CMD_FLAGS_ALPHA_MASK) == DRAW_CMD_FLAGS_ALPHA_MASK) {
+            thingColor.xyz = mix(color.xyz, thingColor.xyz, thingColor.w);
         }
 
         color = mix(color, thingColor, clamp(1-distance, 0, 1));

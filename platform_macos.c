@@ -272,12 +272,18 @@ typedef struct OSX_GamepadData {
     struct OSX_GamepadData *next;
 } OSX_GamepadData;
 
+typedef struct {
+    u8 down : 1;
+    u8 changed : 1;
+} ButtonState;
+
 IOHIDManagerRef hidman = NULL;
 OSX_GamepadData *gamepads = NULL;
 
 FrameInfo frameInfo = {0};
 id window;
 id vkLayer;
+ButtonState mouseButtons[MouseButtonCount] = {0};
 
 VkResult CreateWindowSurface(VkInstance instance, const VkAllocationCallbacks *allocator, VkSurfaceKHR *surface) {
     vkLayer = objc_msgSend_id(class("CAMetalLayer"), sel("layer"));
@@ -837,10 +843,10 @@ OSX_UpdateGamepads(void)
                     frameInfo.gamepads[gamepadIdx].select = (value != 0);
                 } break;
                 case OSX_DUALSENSE_LEFT_THUMB: {
-                    frameInfo.gamepads[gamepadIdx].leftThumb = (value != 0);
+                    frameInfo.gamepads[gamepadIdx].l3 = (value != 0);
                 } break;
                 case OSX_DUALSENSE_RIGHT_THUMB: {
-                    frameInfo.gamepads[gamepadIdx].rightThumb = (value != 0);
+                    frameInfo.gamepads[gamepadIdx].r3 = (value != 0);
                 } break;
                 default: break;
             }
@@ -996,6 +1002,36 @@ OSX_HandleEvents(id window, id event)
     NSUInteger type = objc_msgSend_t(NSUInteger)(event, sel("type"));
     switch (type)
     {
+        case 1: {// Left mouse down
+            mouseButtons[MouseButtonLeft].changed = true;
+            mouseButtons[MouseButtonLeft].down = true;
+            objc_msgSend_void_id(NSApp, sel("sendEvent:"), event);
+        } break;
+        case 2: {// Left mouse up
+            mouseButtons[MouseButtonLeft].changed = true;
+            mouseButtons[MouseButtonLeft].down = false;
+            objc_msgSend_void_id(NSApp, sel("sendEvent:"), event);
+        } break;
+        case 3: {// Right mouse down
+            mouseButtons[MouseButtonRight].changed = true;
+            mouseButtons[MouseButtonRight].down = true;
+            objc_msgSend_void_id(NSApp, sel("sendEvent:"), event);
+        } break;
+        case 4: {// Right mouse up
+            mouseButtons[MouseButtonRight].changed = true;
+            mouseButtons[MouseButtonRight].down = false;
+            objc_msgSend_void_id(NSApp, sel("sendEvent:"), event);
+        } break;
+        case 25: {// Other mouse down
+            mouseButtons[MouseButtonMiddle].changed = true;
+            mouseButtons[MouseButtonMiddle].down = true;
+            objc_msgSend_void_id(NSApp, sel("sendEvent:"), event);
+        } break;
+        case 26: {// Other mouse up
+            mouseButtons[MouseButtonMiddle].changed = true;
+            mouseButtons[MouseButtonMiddle].down = false;
+            objc_msgSend_void_id(NSApp, sel("sendEvent:"), event);
+        } break;
         default: {
             objc_msgSend_void_id(NSApp, sel("sendEvent:"), event);
         } break;
@@ -1010,9 +1046,7 @@ void OSX_WindowDidResize(id self, SEL sel, id notification) {
     GameUpdateAndRender(&frameInfo);
 }
 
-int
-main(int argc, char **argv) 
-{
+int main(int argc, char **argv) {
     id autoreleasePool = OSX_PushPool();
     
     objc_msgSend_id(class("NSApplication"), sel("sharedApplication"));
@@ -1162,6 +1196,10 @@ main(int argc, char **argv)
         { // The game side of stuff
             GameUpdateAndRender(&frameInfo);
         }
+
+        for (int i = 0; i < ArrayCount(mouseButtons); ++i) {
+            mouseButtons[i].changed = false;
+        }
         
         u64 frameEnd = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         deltaTimeNs = frameEnd - prevTimestamp;
@@ -1217,4 +1255,28 @@ void DebugBreak(void) {
 //STUB
 b32 DidFramebufferResize(void) {
     return false;
+}
+
+Vector2 GetMousePosition(void) {
+    NSPoint p = objc_msgSend_t(NSPoint)(window, sel("mouseLocationOutsideOfEventStream")); 
+     
+    id view = objc_msgSend_id(window, sel("contentView")); 
+    NSRect adjustFrame = objc_msgSend_stret_t(NSRect)(view, sel("frame")); 
+     
+    // WARNING: Untested!!! 
+    p.x = Clamp(0, p.x, adjustFrame.size.width); 
+    p.y = Clamp(0, p.y, adjustFrame.size.height); 
+     
+    NSRect r = { p, { 0, 0 }}; 
+    r = objc_msgSend_stret_t(NSRect, NSRect)(view, sel("convertRectToBacking:"), r); 
+    p = r.origin; 
+     
+    u32 width, height;
+    GetFramebufferSize(&width, &height);
+     
+    return (Vector2){p.x, (f32)height-p.y};
+}
+
+b32 IsMouseButtonPressed(MouseButton button) {
+    return mouseButtons[button].changed && mouseButtons[button].down;
 }

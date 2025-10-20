@@ -1,8 +1,6 @@
 #ifndef PLATFORM_H
 #define PLATFORM_H
 
-//#define internal static
-
 #include <stdint.h>
 #include <stddef.h>
 
@@ -73,6 +71,9 @@ void *ArrayGrowf(ArrayHeader *header, void *data, usize elemSize, usize addCount
 #define ArrayMaybeGrow(arr, n) ((arr).length + (n) > (arr).capacity ? (arr).data = ArrayGrowf((ArrayHeader*)&(arr), (arr).data, sizeof(*(arr).data), (n)), 0 : 0)
 #define ArrayFree(arr) ((arr).data ? free((arr).data), 0 : 0)
 
+#define Slice(T) Slice_##T
+#define SliceDef(T) typedef struct { usize length; T *data; } Slice(T)
+#define SliceDefName(T, name) typedef struct { usize length; T *data; } Slice(name)
 
 #define MaxGamepads 4
 
@@ -92,8 +93,8 @@ typedef struct Gamepad {
     b32 right : 1;
     b32 start : 1;
     b32 select : 1;
-    b32 leftThumb : 1;
-    b32 rightThumb : 1;
+    b32 l3 : 1;
+    b32 r3 : 1;
     b32 h : 1;
     b32 j : 1;
     b32 k : 1;
@@ -101,6 +102,16 @@ typedef struct Gamepad {
     b32 leftBumper : 1;
     b32 rightBumper : 1;
 } Gamepad;
+
+typedef enum {
+    MouseButtonLeft,
+    MouseButtonMiddle,
+    MouseButtonRight,
+
+    MouseButtonCount,
+} MouseButton;
+
+SliceDef(Gamepad);
 
 typedef struct FrameInfo {
     u64 currentTimeNs;
@@ -117,6 +128,11 @@ extern void GameUpdateAndRender(FrameInfo *info);
 void DebugBreak(void);
 void GetFramebufferSize(u32 *width, u32 *height);
 b32 DidFramebufferResize(void);
+
+Slice(Gamepad) GetGamepads(void);
+Vector2 GetMousePosition(void);
+b32 IsMouseButtonPressed(MouseButton button);
+
 u8 *LoadFile(const char *path, usize *size);
 
 #endif
