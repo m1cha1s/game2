@@ -10,16 +10,21 @@ layout(location = 0) out vec4 outColor;
 
 struct DrawCmd {
     uint type;
-    uint flags;
-    float v1;
-    float v2;
-    vec2 p1;
-    vec2 p2;
-    vec4 color;
-    vec4 color2;
+
+    float glowDistance;
+    float glowStrength;
+
+    vec2 positions[2];
+    vec2 dimensions;
+
+    vec4 glowColor;
+
+    vec4 colors[4];
+    vec4 radii;
+    vec4 texCoords;
 };
 
-layout(std140, binding=1) readonly buffer DrawCmdList {
+layout(std430, binding=1) readonly buffer DrawCmdList {
     uint commandCount;
     DrawCmd commands[];
 };
@@ -86,67 +91,69 @@ void main() {
     float minDistance = 0;
     float maxShade = 0;
 
+//    uint j = clamp(uint(uv.x/100), 0, commandCount);
+//    outColor = vec4(float(commands[j].type)/5, 0, 0, 1);
+
     for (uint i = 0u; i < commandCount; i++) {
         float distance = 0;
         vec3 distGrad = vec3(0);
         vec2 gradient = vec2(0);
-        vec4 thingColor = commands[i].color;
+        vec4 thingColor = vec4(0);
         vec2 texcoord = vec2(0);
         float shadeBlend = 0;
 
-        if (commands[i].type == DRAW_CMD_CIRCLE) {
-            distGrad = CircleSDF(commands[i].p1, commands[i].v1, uv);
-        } else if (commands[i].type == DRAW_CMD_LINE) {
-            distGrad = LineSDF(commands[i].p1, commands[i].p2, commands[i].v1, uv);
-        } else if (commands[i].type == DRAW_CMD_ROUNDED_RECT) {
-            vec2 halfDims = commands[i].p2/2;
-            distGrad = RoundedRectSDF(commands[i].p1+halfDims, halfDims, commands[i].color2, uv);
+        vec2 colorUV = vec2(0);
 
-            texcoord = (uv - commands[i].p1)/commands[i].p2;
-        } else if (commands[i].type == DRAW_CMD_RECT_SUB_TEXTURE) {
-            vec2 halfDims = commands[i].p2/2;
-            distGrad = RoundedRectSDF(commands[i].p1+halfDims, halfDims, vec4(0), uv);
+        if (commands[i].type == DrawCmdCircle) {
+            distGrad = CircleSDF(commands[i].positions[0], commands[i].radii.x, uv);
+            colorUV.x = distGrad.x / commands[i].radii.x;
+        } else if (commands[i].type == DrawCmdLine) {
+            distGrad = LineSDF(commands[i].positions[0], commands[i].positions[1], commands[i].dimensions.x, uv);
+//            vec2 lineDir = commands[i].positions[1] - commands[i].positions[0];
+//            colorUV.x =
+        } else if (commands[i].type == DrawCmdRect
+                   || commands[i].type == DrawCmdRectWithTexture
+                   || commands[i].type == DrawCmdRectLoop
+                   || commands[i].type == DrawCmdRectWithFont) {
+            vec2 halfDims = commands[i].dimensions/2;
+            distGrad = RoundedRectSDF(commands[i].positions[0]+halfDims, halfDims, commands[i].radii, uv);
 
-            texcoord = (uv - commands[i].p1)/commands[i].p2;
-            texcoord = Map(texcoord, vec2(0), vec2(1), commands[i].color2.xy, commands[i].color2.zw);
+            texcoord = (uv - commands[i].positions[0]-commands[i].positions[1].x)/(commands[i].dimensions+2*-commands[i].positions[1].x);
+            colorUV = texcoord;
         } else {
+//            color = vec4(commands[i].type == 2 ? 1 : 0, 0, 0, 1);
+//            color = vec4(commands[0].type == 2 ? 1 : 0, 0, 0, 1);
             continue;
         }
+
+//        color = vec4(distGrad.x/100, 0, 0, 1);
+//        break;
+
+        texcoord = Map(texcoord, vec2(0), vec2(1), commands[i].texCoords.xy, commands[i].texCoords.zw);
 
         distance = distGrad.x;
         gradient = distGrad.yz;
 
+        vec4 uvColorUpMix = mix(commands[i].colors[0], commands[i].colors[1], colorUV.x);
+        vec4 uvColorBottomMix = mix(commands[i].colors[2], commands[i].colors[3], colorUV.x);
+
+        vec4 uvColor = mix(uvColorUpMix, uvColorBottomMix, colorUV.y);
+//        vec4 uvColor = vec4(colorUV.y,colorUV.x,0,1);
+
         vec2 lightDir = vec2(0.5,0.5);
 
-        if ((commands[i].flags & DRAW_CMD_FLAGS_ANNULAR) == DRAW_CMD_FLAGS_ANNULAR) {
-            distance = abs(distance) - commands[i].v2;
+        if (commands[i].type == DrawCmdRectLoop) {
+            distance = abs(distance) - commands[i].positions[1].x;
         }
 
-        if ((commands[i].flags & DRAW_CMD_FLAGS_USE_TEXTURE) == DRAW_CMD_FLAGS_USE_TEXTURE) {
-            thingColor = texture(fontTexture, clamp(texcoord, 0, 1));
+        if (commands[i].type == DrawCmdRectWithTexture) {
+            uvColor = texture(fontTexture, clamp(texcoord, 0, 1));
         }
 
-        if ((commands[i].flags & DRAW_CMD_FLAGS_COLOR_SINGLE_COMPONENT) == DRAW_CMD_FLAGS_COLOR_SINGLE_COMPONENT) {
-            thingColor = vec4(thingColor.xxxx);
+        if (commands[i].type == DrawCmdRectWithFont) {
+            vec4 texColor = texture(fontTexture, clamp(texcoord, 0, 1)).xxxx;
+            uvColor.xyz = mix(color.xyz, uvColor.xyz, texColor.w);
         }
-
-        if ((commands[i].flags & DRAW_CMD_FLAGS_TINT) == DRAW_CMD_FLAGS_TINT) {
-            thingColor.xyz = mix(thingColor.xyz, commands[i].color.xyz, commands[i].color.w);
-        }
-
-        if ((commands[i].flags & DRAW_CMD_FLAGS_ALPHA_MASK) == DRAW_CMD_FLAGS_ALPHA_MASK) {
-            thingColor.xyz = mix(color.xyz, thingColor.xyz, thingColor.w);
-        }
-
-        if ((commands[i].flags & DRAW_CMD_FLAGS_SHADOW) == DRAW_CMD_FLAGS_SHADOW) {
-//        if (false) {
-            shadeBlend = clamp(Map(-distance, 20, 0, 0, 1), 0, 1);
-//            shadeBlend = Tone(shadeBlend, );
-//            shadeBlend *= shadeBlend;
-            shadeBlend = 1-ExpStep(shadeBlend, 10);
-        }
-
-        bool shadowFlip = (commands[i].flags & DRAW_CMD_FLAGS_SHADOW_FLIP) == DRAW_CMD_FLAGS_SHADOW_FLIP;
 
         if (i == 0) {
             minDistance = distance;
@@ -155,15 +162,19 @@ void main() {
         }
 
         float blend = clamp(1-distance, 0, 1);
-        float shadeValue = clamp(dot(shadowFlip ? -lightDir : lightDir, gradient), 0, 1);
-        float highlightValue = clamp(dot(shadowFlip ? lightDir : -lightDir, gradient), 0, 1);
-        vec4 shadeColor = vec4(thingColor.xyz * (1-shadeValue), 1);
-        vec4 highlightColor = clamp(vec4(thingColor.xyz * (2*(highlightValue)), 1), 0, 1);
+//        float shadeValue = clamp(dot(shadowFlip ? -lightDir : lightDir, gradient), 0, 1);
+//        float highlightValue = clamp(dot(shadowFlip ? lightDir : -lightDir, gradient), 0, 1);
+//        vec4 shadeColor = vec4(thingColor.xyz * (1-shadeValue), 1);
+//        vec4 highlightColor = clamp(vec4(thingColor.xyz * (2*(highlightValue)), 1), 0, 1);
 
-        thingColor = mix(thingColor, shadeColor, shadeBlend * shadeValue);
-        thingColor = mix(thingColor, highlightColor, shadeBlend * highlightValue);
-        color = mix(color, thingColor, blend*thingColor.w);
-//        color = mix(color, vec4(shadeValue, shadeBlend, 0, 1), blend);
+        vec4 glowColor = commands[i].glowColor;
+        float glowMask = clamp(distance / commands[i].glowDistance, 0, 1);
+
+//        thingColor = mix(thingColor, shadeColor, shadeBlend * shadeValue);
+//        thingColor = mix(thingColor, highlightColor, shadeBlend * highlightValue);
+        color = mix(color, glowColor, (1-glowMask)*commands[i].glowStrength);
+        color = mix(color, uvColor, blend*uvColor.w);
+//        color = mix(color, vec4(texcoord, 0, 1), blend);
     }
 
 //    color = mix(color, vec4(0.3,0.3,0.3,1), maxShade);

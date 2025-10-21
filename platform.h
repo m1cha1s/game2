@@ -29,10 +29,14 @@ typedef struct Vector2 {
 Vector2 Vector2Add(Vector2 a, Vector2 b);
 Vector2 Vector2Sub(Vector2 a, Vector2 b);
 Vector2 Vector2Scale(Vector2 a, f32 scale);
+Vector2 Vector2Div(Vector2 a, Vector2 b);
+f32 Vector2Mag(Vector2 a);
 
 typedef struct Vector4 {
     f32 x, y, z, w;
 } Vector4;
+
+Vector4 Vector4Lerp(Vector4 a, Vector4 b, f32 t);
 
 #ifndef true
 #define true 1
@@ -46,6 +50,7 @@ typedef struct Vector4 {
 #define NULL ((void*)0)
 #endif
 
+#define Lerp(a, b, t) ((a) + (t) * ((b) - (a)))
 #define Min(a,b) ((a) < (b) ? (a) : (b))
 #define Max(a,b) ((a) > (b) ? (a) : (b))
 #define Clamp(x, min, max) (Min((max), Max((x), (min))))
@@ -53,6 +58,8 @@ typedef struct Vector4 {
 #define MemorySet(p, s, v) memset((p), (v), (s))
 #define MemoryCopy(from, to, size) memmove((to), (from), (size))
 #define OffsetOf(s, m) (usize)(&(((s*)0)->m))
+#define Align(n) __attribute__((aligned(n)))
+usize CStringLength(const char *cstr);
 
 #define ARRAY_META usize capacity; usize length;
 #define Array(T) Array_##T
@@ -74,6 +81,10 @@ void *ArrayGrowf(ArrayHeader *header, void *data, usize elemSize, usize addCount
 #define Slice(T) Slice_##T
 #define SliceDef(T) typedef struct { usize length; T *data; } Slice(T)
 #define SliceDefName(T, name) typedef struct { usize length; T *data; } Slice(name)
+
+SliceDef(u8);
+
+typedef Slice(u8) String;
 
 #define MaxGamepads 4
 

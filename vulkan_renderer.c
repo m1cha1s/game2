@@ -15,6 +15,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include "renderer.h"
 #include "renderer_defines.h"
 
 #define INFLIGHT_FRAME_COUNT 2
@@ -26,16 +27,22 @@ const char *validationLayers[] = {
 
 typedef struct {
     u32 type;
-    u32 flags;
-    f32 v1;
-    f32 v2;
-    Vector2 p1;
-    // u8 _padding[];
-    Vector2 p2;
-    // u8 _padding2[8];
-    Vector4 color;
-    Vector4 color2;
-    // u8 _padding3[8];
+
+    float glowDistance;
+    float glowStrength;
+
+    float _padding;
+
+    Vector2 positions[2];
+    Vector2 dimensions;
+
+    float _padding2[2];
+
+    Vector4 glowColor;
+
+    Vector4 colors[4];
+    Vector4 radii;
+    Vector4 texCoords;
 } DrawCmd;
 
 typedef struct DrawCmdList {
@@ -163,6 +170,8 @@ struct {
     Array(VkDeviceMemory) drawCmdBuffersMemory;
     Array(voidp) drawCmdBuffersMapped;
 
+    f32 glowDistance;
+    Vector4 glowColor;
     DrawCmdList drawCmdList;
 
     stbtt_bakedchar charData[96];
@@ -1517,54 +1526,14 @@ void UpdateUniformBuffer() {
 }
 
 void UpdateDrawCmdList() {
+//    printf("===\n");
+//    for (usize i = 0; i < vk.drawCmdList.cmdCount; ++i) {
+//        printf("%d\n", vk.drawCmdList.commands[i].type);
+//    }
+
     MemoryCopy(&vk.drawCmdList, vk.drawCmdBuffersMapped.data[vk.currentFrame], sizeof(vk.drawCmdList));
 
     vk.drawCmdList.cmdCount = 0;
-}
-
-void DrawCircle(Vector2 pos, f32 radius, Vector4 color) {
-    DrawCmd cmd = {
-        .type = 0, // Not checked in the shader yet
-        .v1 = radius,
-        .p1 = pos,
-        .color = color,
-    };
-
-    if (vk.drawCmdList.cmdCount >= MAX_COMMAND_COUNT) return;
-
-    vk.drawCmdList.commands[vk.drawCmdList.cmdCount++] = cmd;
-}
-
-void DrawLine(Vector2 p1, Vector2 p2, f32 thickness, Vector4 color) {
-    DrawCmd cmd = {
-        .type = 1, // Not checked in the shader yet
-        .v1 = thickness,
-        .p1 = p1,
-        .p2 = p2,
-        .color = color,
-    };
-
-    if (vk.drawCmdList.cmdCount >= MAX_COMMAND_COUNT) return;
-
-    vk.drawCmdList.commands[vk.drawCmdList.cmdCount++] = cmd;
-}
-
-void DrawRoundedRect(Vector2 p1, Vector2 dims, Vector4 roundeness, Vector4 color, u32 flags) {
-    // dims = Vector2Scale(dims, 0.5f);
-    // p1 = Vector2Add(p1, dims);
-
-    DrawCmd cmd = {
-        .type = 2, // Not checked in the shader yet
-        .flags = flags,
-        .p1 = p1,
-        .p2 = dims,
-        .color = color,
-        .color2 = roundeness,
-    };
-
-    if (vk.drawCmdList.cmdCount >= MAX_COMMAND_COUNT) return;
-
-    vk.drawCmdList.commands[vk.drawCmdList.cmdCount++] = cmd;
 }
 
 void RendererSubmitFrame() {
@@ -1682,65 +1651,156 @@ void RendererEnd(void) {
     vkDestroyInstance(vk.instance, NULL);
 }
 
-void DrawCodepoint(Vector2 *pos, float height, s32 codepoint, Vector4 color) {
-    if (codepoint < 32 || codepoint > 32+96) {
-        return;
-    }
-    stbtt_aligned_quad q;
-    stbtt_GetBakedQuad(vk.charData, 512,512, codepoint-32, &pos->x,&pos->y,&q,1);
-
-    DrawCmd cmd = {
-            .type = DRAW_CMD_RECT_SUB_TEXTURE,
-            .flags = DRAW_CMD_FLAGS_USE_TEXTURE | DRAW_CMD_FLAGS_COLOR_SINGLE_COMPONENT | DRAW_CMD_FLAGS_ALPHA_MASK | DRAW_CMD_FLAGS_TINT,
-            .p1 = {q.x0, q.y0},
-            .p2 = {q.x1-q.x0,q.y1-q.y0},
-            .color = color,
-            .color2 = {q.s0,q.t0,q.s1,q.t1},
-    };
-
+static void AddDrawCmd(DrawCmd cmd) {
     if (vk.drawCmdList.cmdCount >= MAX_COMMAND_COUNT) return;
-
     vk.drawCmdList.commands[vk.drawCmdList.cmdCount++] = cmd;
 }
 
-void DrawCStr(Vector2 pos, float height, const char *cstr, Vector4 color) {
-    while (*cstr) {
-        DrawCodepoint(&pos, height, *cstr, color);
-        ++cstr;
-    }
+void SetGlowColor(Vector4 color) {
+    vk.glowColor = color;
 }
 
-Vector2 MeasureCStr(const char *cstr) {
+void SetGlowDistance(f32 distance) {
+    vk.glowDistance = distance;
+}
+
+void DrawCircleEx(Vector2 pos, f32 radius, Vector4 colorInner, Vector4 colorOuter, f32 glowStrength) {
+    DrawCmd cmd = {
+            .type = DrawCmdCircle,
+            .positions = {pos},
+            .radii = {radius},
+            .colors = {
+                    colorInner,
+                    colorOuter,
+            },
+            .glowDistance = vk.glowDistance,
+            .glowColor = vk.glowColor,
+            .glowStrength = glowStrength,
+            .texCoords = {0, 0, 1, 1},
+    };
+
+    AddDrawCmd(cmd);
+}
+
+void DrawRectangleEx(Vector2 pos, Vector2 dims, Vector4 roundness, Vector4 color, f32 glowStrength) {
+    DrawRectangleGradientEx(pos, dims, roundness, color, color, color, color, glowStrength);
+}
+
+void DrawRectangleGradientEx(Vector2 pos, Vector2 dims, Vector4 roundness, Vector4 colorUL, Vector4 colorUR, Vector4 colorBL, Vector4 colorBR, f32 glowStrength) {
+    DrawCmd cmd = {
+            .type = DrawCmdRect,
+            .positions = {pos},
+            .dimensions = dims,
+            .radii = roundness,
+            .colors = {
+                    colorUL,
+                    colorUR,
+                    colorBL,
+                    colorBR,
+            },
+            .glowDistance = vk.glowDistance,
+            .glowColor = vk.glowColor,
+            .glowStrength = glowStrength,
+            .texCoords = {0, 0, 1, 1},
+    };
+
+    AddDrawCmd(cmd);
+}
+
+void DrawRectangleOutlineEx(Vector2 pos, Vector2 dims, Vector4 roundness, f32 thickness, Vector4 color, f32 glowStrength) {
+    DrawRectangleOutlineGradientEx(pos, dims, roundness, thickness, color, color, color, color, glowStrength);
+}
+
+void DrawRectangleOutlineGradientEx(Vector2 pos, Vector2 dims, Vector4 roundness, f32 thickness, Vector4 colorUL, Vector4 colorUR, Vector4 colorBL, Vector4 colorBR, f32 glowStrength) {
+    DrawCmd cmd = {
+            .type = DrawCmdRectLoop,
+            .positions = {pos, {thickness}},
+            .dimensions = dims,
+            .radii = roundness,
+            .colors = {
+                colorUL,
+                colorUR,
+                colorBL,
+                colorBR,
+            },
+            .glowDistance = vk.glowDistance,
+            .glowColor = vk.glowColor,
+            .glowStrength = glowStrength,
+            .texCoords = {0, 0, 1, 1},
+    };
+
+    AddDrawCmd(cmd);
+}
+
+void DrawLineEx(Vector2 p1, Vector2 p2, f32 width, Vector4 colorP1, Vector4 colorP2, f32 glowStrength) {
+    DrawCmd cmd = {
+            .type = DrawCmdLine,
+            .positions = {
+                    p1,
+                    p2,
+            },
+            .dimensions = {width},
+            .colors = {colorP1, colorP2},
+            .glowDistance = vk.glowDistance,
+            .glowColor = vk.glowColor,
+            .glowStrength = glowStrength,
+            .texCoords = {0, 0, 1, 1},
+    };
+
+    AddDrawCmd(cmd);
+}
+
+Vector2 DrawCodepoint(Vector2 pos, f32 height, s32 codepoint, Vector4 color) {
+    if (codepoint < 32 || codepoint > 32+96) {
+        return (Vector2){0};
+    }
+    stbtt_aligned_quad q;
+    stbtt_GetBakedQuad(vk.charData, 512,512, codepoint-32, &pos.x,&pos.y,&q,1);
+
+    if ((q.x1-q.x0 != 0) && (q.y1-q.y0 != 0)) {
+        DrawCmd cmd = {
+                .type = DrawCmdRectWithFont,
+                .positions = {
+                        {q.x0, q.y0},
+                },
+                .dimensions = {q.x1 - q.x0, q.y1 - q.y0},
+                .colors = {color, color, color, color},
+                .texCoords = {q.s0, q.t0, q.s1, q.t1},
+        };
+
+        AddDrawCmd(cmd);
+    }
+
+    return pos;
+}
+
+Vector2 MeasureCString(const char *cstr) {
+    return MeasureString((String){.data = (u8*)cstr, .length = CStringLength(cstr)});
+}
+
+Vector2 MeasureString(String str) {
     Vector2 pos = {0};
     float maxHeight = 0;
-    while (*cstr) {
-        if (*cstr < 32 || *cstr > 32+96) {
+    for (usize i = 0; i < str.length; ++i) {
+        if (str.data[i] < 32 || str.data[i] > 32+96) {
             continue;
         }
         stbtt_aligned_quad q;
-        stbtt_GetBakedQuad(vk.charData, 512,512, *cstr-32, &pos.x,&pos.y,&q,1);
+        stbtt_GetBakedQuad(vk.charData, 512,512, str.data[i]-32, &pos.x,&pos.y,&q,1);
 
         float height = q.y1-q.y0;
         maxHeight = Max(maxHeight, height);
-
-        ++cstr;
     }
 
     return (Vector2){pos.x, maxHeight};
 }
 
-void DrawRoundedRectLoop(Vector2 p1, Vector2 dims, Vector4 roundeness, Vector4 color, f32 loopWidth, u32 flags) {
-    DrawCmd cmd = {
-            .type = DRAW_CMD_ROUNDED_RECT, // Not checked in the shader yet
-            .flags = DRAW_CMD_FLAGS_ANNULAR | flags,
-            .p1 = p1,
-            .p2 = dims,
-            .v2 = loopWidth,
-            .color = color,
-            .color2 = roundeness,
-    };
+void DrawCString(Vector2 pos, f32 size, const char *cstr, Vector4 color) {
+    DrawString(pos, size, (String){.data = (u8*)cstr, .length=CStringLength(cstr)}, color);
+}
 
-    if (vk.drawCmdList.cmdCount >= MAX_COMMAND_COUNT) return;
-
-    vk.drawCmdList.commands[vk.drawCmdList.cmdCount++] = cmd;
+void DrawString(Vector2 pos, f32 size, String str, Vector4 color) {
+    for (usize i = 0; i < str.length; ++i) {
+        pos = DrawCodepoint(pos, size, str.data[i], color);
+    }
 }

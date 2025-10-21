@@ -27,8 +27,12 @@ b32 IsPointInRect(Vector2 point, Vector2 pos, Vector2 dims) {
     return point.x > pos.x && point.y > pos.y && point.x < endPoint.x && point.y < endPoint.y;
 }
 
+b32 IsPointInCircle(Vector2 point, Vector2 pos, f32 radius) {
+    return Vector2Mag(Vector2Sub(point, pos)) < radius;
+}
+
 b32 TextButton(const char *text, Vector2 pos) {
-    Vector2 dims = MeasureCStr(text);
+    Vector2 dims = MeasureCString(text);
     float padding = 20;
     Vector2 textPos = Vector2Add(pos, Vector2Add((Vector2){0, dims.y}, (Vector2){padding, padding}));
     dims = Vector2Add(dims, (Vector2){2*padding, 2*padding});
@@ -44,11 +48,11 @@ b32 TextButton(const char *text, Vector2 pos) {
 
     Vector4 roundness = {10, 10, 10, 10};
 
-    u32 flags = DRAW_CMD_FLAGS_SHADOW;
-    if (down && hover) flags |= DRAW_CMD_FLAGS_SHADOW_FLIP;
-    DrawRoundedRect(pos, dims, roundness, colorNormal, flags);
-    DrawRoundedRectLoop(pos, dims, roundness, rimColor, 2, DRAW_CMD_FLAGS_SHADOW);
-    DrawCStr(textPos, 50, text, fontColor);
+    SetGlowColor(ColorFromHex(0xffffffff));
+    SetGlowDistance(40);
+    DrawRectangleEx(pos, dims, roundness, colorNormal, hover ? 1 : 0);
+    DrawRectangleOutlineEx(pos, dims, roundness, 2, rimColor, 0);
+    DrawCString(textPos, 50, text, fontColor);
 
     return triggered;
 }
@@ -57,12 +61,10 @@ void GameUpdateAndRender(FrameInfo *info) {
     Vector2 delta = Vector2Scale(info->gamepads[0].leftJoystick, 1000*info->deltaTime);
     pos = Vector2Add((Vector2){delta.x, -delta.y}, pos);
 
-//    DrawRoundedRect((Vector2){200, 200}, (Vector2){200, 200}, (Vector4){0,0,0,0}, (Vector4){0, 1, 0, 1}, DRAW_CMD_FLAGS_USE_TEXTURE);
-
     u32 width, height;
     GetFramebufferSize(&width, &height);
 
-    DrawRoundedRect((Vector2){0}, (Vector2){width, height}, (Vector4){0}, ColorFromHex(0xE06B80FF), 0);
+    DrawRectangleEx((Vector2){0}, (Vector2){width, height}, (Vector4){0}, ColorFromHex(0xE06B80FF), 0);
 
     if (TextButton("Press me", (Vector2){200, 200})) {
         printf("Hello there!\n");
@@ -71,11 +73,51 @@ void GameUpdateAndRender(FrameInfo *info) {
     f64 currentTimeS = info->currentTimeNs/1e9;
     Vector4 cursorColor = {1, 1, 1, (1+sin(currentTimeS*10))*0.5};
 
-    DrawRoundedRectLoop(GetMousePosition(), (Vector2){200, 200}, (Vector4){10,10,10,10}, cursorColor, 10, 0);
+//    DrawCircleEx(GetMousePosition(), 50, cursorColor, cursorColor, 0);
 
-    const char *msg = "Hello";
+//    DrawRectangleOutlineEx(GetMousePosition(), (Vector2){200, 200}, (Vector4){10,10,10,10}, 10, cursorColor, 0);
 
+    static Vector2 thingyPos = {850, 250};
+    static b32 dragging = false;
+    static Vector2 draggingOffset = {0};
 
+    Vector2 gradPos = {800, 200};
+    Vector2 dims = {400, 400};
+
+    Vector4  colorUL = ColorFromHex(0xFF0000FF);
+    Vector4  colorUR = ColorFromHex(0x00FF00FF);
+    Vector4  colorBL = ColorFromHex(0x0000FFFF);
+    Vector4  colorBR = ColorFromHex(0x000000FF);
+
+    DrawRectangleGradientEx(gradPos, dims, (Vector4){0}, colorUL,
+                            colorUR, colorBL, colorBR, 0);
+
+    Vector2 uv = Vector2Div(Vector2Sub(thingyPos, gradPos), dims);
+
+    Vector4 colorUpperMix = Vector4Lerp(colorUL, colorUR, Clamp(uv.x, 0, 1));
+    Vector4 colorBottomMix = Vector4Lerp(colorBL, colorBR, Clamp(uv.x, 0, 1));
+    Vector4 colorMix = Vector4Lerp(colorUpperMix, colorBottomMix, Clamp(uv.y, 0, 1));
+
+    b32 hover = IsPointInCircle(GetMousePosition(), thingyPos, 20);
+
+    if (hover && IsMouseButtonPressed(MouseButtonLeft)) {
+        draggingOffset = Vector2Sub(thingyPos, GetMousePosition());
+    }
+
+    if ((hover || dragging) && IsMouseButtonDown(MouseButtonLeft)) {
+        dragging = true;
+        thingyPos = Vector2Add(GetMousePosition(), draggingOffset);
+    }
+
+    if (dragging && IsMouseButtonUp(MouseButtonLeft)) {
+        dragging = false;
+    }
+
+    thingyPos.x = Clamp(thingyPos.x, gradPos.x, gradPos.x+dims.x);
+    thingyPos.y = Clamp(thingyPos.y, gradPos.y, gradPos.y+dims.y);
+
+    DrawCircleEx(thingyPos, 20, ColorFromHex(0xFFFFFFFF), ColorFromHex(0xFFFFFFFF), (hover || dragging) ? 1 : 0);
+    DrawCircleEx(thingyPos, 10, colorMix, colorMix, 0);
 
     RendererSubmitFrame();
 }
