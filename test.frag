@@ -91,6 +91,9 @@ void main() {
     float minDistance = 0;
     float maxShade = 0;
 
+    bool inGroup = false;
+    bool groupPixel = false;
+
 //    uint j = clamp(uint(uv.x/100), 0, commandCount);
 //    outColor = vec4(float(commands[j].type)/5, 0, 0, 1);
 
@@ -120,6 +123,13 @@ void main() {
 
             texcoord = (uv - commands[i].positions[0]-commands[i].positions[1].x)/(commands[i].dimensions+2*-commands[i].positions[1].x);
             colorUV = texcoord;
+        } else if (commands[i].type == DrawCmdGroupBegin) {
+            inGroup = true;
+            groupPixel = false;
+            continue;
+        } else if (commands[i].type == DrawCmdGroupEnd) {
+            inGroup = false;
+            continue;
         } else {
 //            color = vec4(commands[i].type == 2 ? 1 : 0, 0, 0, 1);
 //            color = vec4(commands[0].type == 2 ? 1 : 0, 0, 0, 1);
@@ -133,6 +143,11 @@ void main() {
 
         distance = distGrad.x;
         gradient = distGrad.yz;
+
+//        float vx = 0.8;
+//        float vy = 0.8;
+//        colorUV.x = colorUV.x < vx ? Map(colorUV.x, 0, vx, 0, 0.5) : Map(colorUV.x, vx, 1, 0.5, 1);
+//        colorUV.y = colorUV.y < vy ? Map(colorUV.y, 0, vy, 0, 0.5) : Map(colorUV.y, vy, 1, 0.5, 1);
 
         vec4 uvColorUpMix = mix(commands[i].colors[0], commands[i].colors[1], colorUV.x);
         vec4 uvColorBottomMix = mix(commands[i].colors[2], commands[i].colors[3], colorUV.x);
@@ -161,6 +176,10 @@ void main() {
             minDistance = min(minDistance, distance);
         }
 
+        if (inGroup && (distance <= 0)) {
+            groupPixel = true;
+        }
+
         float blend = clamp(1-distance, 0, 1);
 //        float shadeValue = clamp(dot(shadowFlip ? -lightDir : lightDir, gradient), 0, 1);
 //        float highlightValue = clamp(dot(shadowFlip ? lightDir : -lightDir, gradient), 0, 1);
@@ -172,7 +191,8 @@ void main() {
 
 //        thingColor = mix(thingColor, shadeColor, shadeBlend * shadeValue);
 //        thingColor = mix(thingColor, highlightColor, shadeBlend * highlightValue);
-        color = mix(color, glowColor, (1-glowMask)*commands[i].glowStrength);
+        if (!inGroup || (inGroup && !groupPixel))
+            color = mix(color, glowColor, (1-glowMask)*commands[i].glowStrength);
         color = mix(color, uvColor, blend*uvColor.w);
 //        color = mix(color, vec4(texcoord, 0, 1), blend);
     }

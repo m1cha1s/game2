@@ -13,6 +13,9 @@ void RendererSubmitFrame();
 void SetGlowColor(Vector4 color);
 void SetGlowDistance(f32 distance);
 
+void GroupBegin(void);
+void GroupEnd(void);
+
 void DrawCircleEx(Vector2 pos, f32 radius, Vector4 colorInner, Vector4 colorOuter, f32 glowStrength);
 void DrawRectangleEx(Vector2 pos, Vector2 dims, Vector4 roundness, Vector4 color, f32 glowStrength);
 void DrawRectangleGradientEx(Vector2 pos, Vector2 dims, Vector4 roundness, Vector4 colorUL, Vector4 colorUR, Vector4 colorBL, Vector4 colorBR, f32 glowStrength);

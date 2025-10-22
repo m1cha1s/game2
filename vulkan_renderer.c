@@ -186,7 +186,7 @@ b32 CheckValidationLayerSupport() {
     u32 layerCount = 0;
     vkEnumerateInstanceLayerProperties(&layerCount, NULL);
 
-    VkLayerProperties *properties = malloc(sizeof(VkLayerProperties) * layerCount);
+    VkLayerProperties *properties = ArenaAlloc(&scratchSpace, sizeof(VkLayerProperties) * layerCount);
     vkEnumerateInstanceLayerProperties(&layerCount, properties);
 
     for (usize vl = 0; vl < ArrayCount(validationLayers); ++vl) {
@@ -200,12 +200,10 @@ b32 CheckValidationLayerSupport() {
         }
 
         if (!layerFound) {
-            free(properties);
             return false;
         }
     }
 
-    free(properties);
     return true;
 }
 
@@ -230,7 +228,7 @@ QueueFamilyIndicies VKFindQueueFamilies(VkPhysicalDevice device) {
     u32 queueFamilyCount = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, NULL);
     
-    VkQueueFamilyProperties *queueFamilies = malloc(sizeof(VkQueueFamilyProperties)*queueFamilyCount);
+    VkQueueFamilyProperties *queueFamilies = ArenaAlloc(&scratchSpace, sizeof(VkQueueFamilyProperties)*queueFamilyCount);
     vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, queueFamilies);
     
     for (usize i = 0; i < queueFamilyCount; ++i) {
@@ -255,8 +253,6 @@ QueueFamilyIndicies VKFindQueueFamilies(VkPhysicalDevice device) {
         }
     }
     
-    free(queueFamilies);
-    
     return indicies;
 }
 
@@ -264,7 +260,7 @@ b32 CheckDeviceExtensionSupport(VkPhysicalDevice device) {
     u32 extensionCount = 0;
     vkEnumerateDeviceExtensionProperties(device, NULL, &extensionCount, NULL);
 
-    VkExtensionProperties *extensionProps = malloc(sizeof(VkExtensionProperties)*extensionCount);
+    VkExtensionProperties *extensionProps = ArenaAlloc(&scratchSpace, sizeof(VkExtensionProperties)*extensionCount);
     vkEnumerateDeviceExtensionProperties(device, NULL, &extensionCount, extensionProps);
 
     const char *requiredExts[] = {
@@ -280,12 +276,10 @@ b32 CheckDeviceExtensionSupport(VkPhysicalDevice device) {
         }
 
         if (!found) {
-            free(extensionProps);
             return false;
         }
     }
 
-    free(extensionProps);
     return true;
 }
 
@@ -643,10 +637,10 @@ void CreateDescriptorSetLayout() {
 
 void CreatePipeline() {
     usize vertShaderCodeSize = 0;
-    u8 *vertShaderCode = LoadFile("vert.spv", &vertShaderCodeSize);
+    u8 *vertShaderCode = LoadFile(&scratchSpace, "vert.spv", &vertShaderCodeSize);
 
     usize fragShaderCodeSize = 0;
-    u8 *fragShaderCode = LoadFile("frag.spv", &fragShaderCodeSize);
+    u8 *fragShaderCode = LoadFile(&scratchSpace, "frag.spv", &fragShaderCodeSize);
 
     VkShaderModule vertShaderModule = CreateShaderModule(vertShaderCode, vertShaderCodeSize);
     VkShaderModule fragShaderModule = CreateShaderModule(fragShaderCode, fragShaderCodeSize);
@@ -882,7 +876,7 @@ void PickPhysicalDevice() {
         DebugBreak();
     }
     
-    VkPhysicalDevice *devices = malloc(sizeof(VkPhysicalDevice)*deviceCount); // TODO: Things like this should use the temp alloc
+    VkPhysicalDevice *devices = ArenaAlloc(&scratchSpace, sizeof(VkPhysicalDevice)*deviceCount); // TODO: Things like this should use the temp alloc
     vkEnumeratePhysicalDevices(vk.instance, &deviceCount, devices);
     
     for (usize i = 0; i < deviceCount; ++i) {
@@ -891,9 +885,7 @@ void PickPhysicalDevice() {
             break;
         }
     }
-    
-    free(devices);
-    
+
     if (vk.physicalDevice == VK_NULL_HANDLE) {
         printf("Failed to find suitable physical device\n");
         vkDestroyInstance(vk.instance, NULL);
@@ -1427,9 +1419,9 @@ void CopyBufferToImage(VkBuffer buffer, VkImage image, u32 width, u32 height) {
 
 void CreateTextureImage() {
     usize fontFileSize = 0;
-    u8 *fontFile = LoadFile("JetBrainsMono-Regular.ttf", &fontFileSize);
+    u8 *fontFile = LoadFile(&scratchSpace, "JetBrainsMono-Regular.ttf", &fontFileSize);
 
-    u8 *bitmap = malloc(512*512);
+    u8 *bitmap = ArenaAlloc(&scratchSpace, 512*512);
 
     stbtt_BakeFontBitmap(fontFile, 0, 100, bitmap, 512, 512, 32, 96, vk.charData);
 
@@ -1444,9 +1436,6 @@ void CreateTextureImage() {
     vkMapMemory(vk.device, stagingBufferMemory, 0, bitmapSize, 0, &data);
     MemoryCopy(bitmap, data, bitmapSize);
     vkUnmapMemory(vk.device, stagingBufferMemory);
-
-    free(bitmap);
-    free(fontFile);
 
     CreateImage(512, 512, VK_FORMAT_R8_SRGB, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &vk.fontImage, &vk.fontImageMemory);
 
@@ -1804,3 +1793,14 @@ void DrawString(Vector2 pos, f32 size, String str, Vector4 color) {
         pos = DrawCodepoint(pos, size, str.data[i], color);
     }
 }
+
+void GroupBegin(void) {
+    DrawCmd cmd = { .type = DrawCmdGroupBegin, };
+    AddDrawCmd(cmd);
+}
+
+void GroupEnd(void) {
+    DrawCmd cmd = { .type = DrawCmdGroupEnd, };
+    AddDrawCmd(cmd);
+}
+

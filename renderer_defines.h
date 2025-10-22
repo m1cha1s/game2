@@ -7,5 +7,7 @@
 #define DrawCmdRectWithTexture  3
 #define DrawCmdRectWithFont     4
 #define DrawCmdRectLoop         5
+#define DrawCmdGroupBegin       6
+#define DrawCmdGroupEnd         7
 
 #endif

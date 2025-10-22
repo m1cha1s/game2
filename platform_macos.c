@@ -52,6 +52,7 @@ assert(false)
 #endif
 
 #include <string.h>
+#include <sys/mman.h>
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
@@ -1050,6 +1051,8 @@ void OSX_WindowDidResize(id self, SEL sel, id notification) {
 }
 
 int main(int argc, char **argv) {
+    ArenaInit(&scratchSpace, SCRATCH_SPACE_SIZE);
+
     id autoreleasePool = OSX_PushPool();
     
     objc_msgSend_id(class("NSApplication"), sel("sharedApplication"));
@@ -1223,7 +1226,7 @@ int main(int argc, char **argv) {
     objc_msgSend_void(window, sel("release"));
 }
 
-u8 *LoadFile(const char *path, usize *size) {
+u8 *LoadFile(Arena *arena, const char *path, usize *size) {
     FILE *file = fopen(path, "rb");
     if (!file) return NULL;
 
@@ -1231,7 +1234,7 @@ u8 *LoadFile(const char *path, usize *size) {
     usize fileSize = ftell(file);
     rewind(file);
 
-    u8 *fileContents = malloc(fileSize);
+    u8 *fileContents = ArenaAlloc(arena, fileSize);
     if (!fileContents) {
         fclose(file);
         return NULL;
@@ -1253,6 +1256,31 @@ void GetFramebufferSize(u32 *width, u32 *height) {
 
 void DebugBreak(void) {
     raise(SIGTRAP);
+}
+
+usize GetPageSize(void) {
+    return getpagesize();
+}
+
+void *MemoryReserve(usize size) {
+    void *result = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (result == MAP_FAILED) {
+        return NULL;
+    }
+    return result;
+}
+
+void  MemoryCommit(void *ptr, usize size) {
+    mprotect(ptr, size, PROT_READ|PROT_WRITE);
+}
+
+void  MemoryDecommit(void *ptr, usize size) {
+    madvise(ptr, size, MADV_DONTNEED);
+    mprotect(ptr, size, PROT_NONE);
+}
+
+void  MemoryRelease(void *ptr, usize size) {
+    munmap(ptr, size);
 }
 
 //STUB

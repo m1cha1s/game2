@@ -50,6 +50,13 @@ Vector4 Vector4Lerp(Vector4 a, Vector4 b, f32 t);
 #define NULL ((void*)0)
 #endif
 
+#define KB(x) (x*1024)
+#define MB(x) KB(x)*1024
+#define GB(x) MB(x)*1024
+
+#define SCRATCH_SPACE_SIZE MB(4)
+
+#define Assert(cond) do { if (!(cond)) { DebugBreak(); } } while(0)
 #define Lerp(a, b, t) ((a) + (t) * ((b) - (a)))
 #define Min(a,b) ((a) < (b) ? (a) : (b))
 #define Max(a,b) ((a) > (b) ? (a) : (b))
@@ -60,6 +67,19 @@ Vector4 Vector4Lerp(Vector4 a, Vector4 b, f32 t);
 #define OffsetOf(s, m) (usize)(&(((s*)0)->m))
 #define Align(n) __attribute__((aligned(n)))
 usize CStringLength(const char *cstr);
+
+#define DLLPushBackNP(first, last, node, next, prev) (((first)==0?(first)=(last)=(node):(last)->next=(node),(node)->prev=(last),(last)=(node)),(node)->next=NULL)
+#define DLLRemoveNP(first, last, node, next, prev) (((first)==(node)?((f)=(f)->next,(f)->prev=NULL):((l)==(node)?((l)=(l)->prev,(l)->next=NULL):((node)->prev->next=(node)->next))))
+
+#define DLLPushBack(first, last, node) DLLPushBackNP((first), (last), (node), next, prev)
+#define DLLPushFront(first, last, node) DLLPushBackNP((last), (first), (node), prev, next)
+#define DLLPushRemove(first, last, node) DLLPushRemoveNP((first), (last), (node), next, prev)
+
+#define StackPushN(first, node, next) ((first)==0?((first)=(node),(node)->next=0):((node)->next=(first),(first)=(node)))
+#define StackPopN(first, next) ((first)==0?(0):((first)=(first)->next))
+
+#define StackPush(first, node) StackPushN((first), (node), next)
+#define StackPop(first) StackPopN((first), next)
 
 #define ARRAY_META usize capacity; usize length;
 #define Array(T) Array_##T
@@ -76,7 +96,7 @@ void *ArrayGrowf(ArrayHeader *header, void *data, usize elemSize, usize addCount
 #define ArrayPop(arr) (--(arr).length, (arr).data[(arr).length])
 #define ArraySetLength(arr, len) ((arr).length < (len) ? ArrayMaybeGrow((arr), (len)-(arr).length), (arr).length = (len), 0 : ((arr).length = (len)))
 #define ArrayMaybeGrow(arr, n) ((arr).length + (n) > (arr).capacity ? (arr).data = ArrayGrowf((ArrayHeader*)&(arr), (arr).data, sizeof(*(arr).data), (n)), 0 : 0)
-#define ArrayFree(arr) ((arr).data ? free((arr).data), 0 : 0)
+#define ArrayFree(arr) ((arr).data ? MemoryRelease((arr).data, sizeof(*(arr).data)*(arr).capacity), 0 : 0)
 
 #define Slice(T) Slice_##T
 #define SliceDef(T) typedef struct { usize length; T *data; } Slice(T)
@@ -85,6 +105,30 @@ void *ArrayGrowf(ArrayHeader *header, void *data, usize elemSize, usize addCount
 SliceDef(u8);
 
 typedef Slice(u8) String;
+
+typedef struct Arena {
+    usize *memory;
+    usize capacity;
+    usize commitedSize;
+    usize *end;
+} Arena;
+
+void ArenaInit(Arena *arena, usize capacity);
+void *ArenaAlloc(Arena *arena, usize size);
+void ArenaReset(Arena *arena);
+void ArenaFree(Arena *arena);
+
+extern Arena scratchSpace;
+
+typedef struct PoolNode PoolNode;
+struct PoolNode {
+    PoolNode *next;
+};
+
+void *PoolAllocf(Arena *arena, PoolNode **pool, usize itemSize);
+
+#define PoolAlloc(arena, pool) PoolAllocf((arena), (PoolNode**)&(pool), sizeof(*(pool)))
+#define PoolFree(pool, ptr) (((PoolNode*)(ptr))->next = (PoolNode*)(pool), *((void**)&(pool)) = (ptr))
 
 #define MaxGamepads 4
 
@@ -137,6 +181,13 @@ extern void GameInit(void);
 extern void GameUpdateAndRender(FrameInfo *info);
 
 void DebugBreak(void);
+
+usize GetPageSize(void);
+void *MemoryReserve(usize size);
+void  MemoryCommit(void *ptr, usize size);
+void  MemoryDecommit(void *ptr, usize size);
+void  MemoryRelease(void *ptr, usize size);
+
 void GetFramebufferSize(u32 *width, u32 *height);
 b32 DidFramebufferResize(void);
 
@@ -147,6 +198,6 @@ b32 IsMouseButtonReleased(MouseButton button);
 b32 IsMouseButtonDown(MouseButton button);
 b32 IsMouseButtonUp(MouseButton button);
 
-u8 *LoadFile(const char *path, usize *size);
+u8 *LoadFile(Arena *arena, const char *path, usize *size);
 
 #endif

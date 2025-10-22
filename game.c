@@ -7,7 +7,26 @@
 
 Vector2 pos = {0};
 
+typedef struct Foo Foo;
+struct Foo {
+    Foo *next;
+    int a;
+};
+
 void GameInit(void) {
+    Arena test;
+    Foo *fooPool = NULL;
+
+    ArenaInit(&test, MB(1));
+
+    Foo *foo = PoolAlloc(&test, fooPool);
+    foo->a = 10;
+
+    PoolFree(fooPool, foo);
+
+    foo = PoolAlloc(&test, fooPool);
+
+    ArenaFree(&test);
 }
 
 Vector4 ColorFromHex(u32 hex) {
@@ -49,9 +68,11 @@ b32 TextButton(const char *text, Vector2 pos) {
     Vector4 roundness = {10, 10, 10, 10};
 
     SetGlowColor(ColorFromHex(0xffffffff));
-    SetGlowDistance(40);
-    DrawRectangleEx(pos, dims, roundness, colorNormal, hover ? 1 : 0);
-    DrawRectangleOutlineEx(pos, dims, roundness, 2, rimColor, 0);
+    SetGlowDistance(20);
+    if (!down) GroupBegin();
+    DrawRectangleEx(pos, dims, roundness, colorNormal, 0);
+    DrawRectangleOutlineEx(pos, dims, roundness, 2, rimColor, hover ? 1 : 0);
+    if (!down) GroupEnd();
     DrawCString(textPos, 50, text, fontColor);
 
     return triggered;
@@ -119,5 +140,9 @@ void GameUpdateAndRender(FrameInfo *info) {
     DrawCircleEx(thingyPos, 20, ColorFromHex(0xFFFFFFFF), ColorFromHex(0xFFFFFFFF), (hover || dragging) ? 1 : 0);
     DrawCircleEx(thingyPos, 10, colorMix, colorMix, 0);
 
+    DrawCircleEx((Vector2){800, 500}, 50, colorMix, colorMix, 0);
+
     RendererSubmitFrame();
+
+    ArenaReset(&scratchSpace);
 }
