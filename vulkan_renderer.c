@@ -876,7 +876,7 @@ void PickPhysicalDevice() {
         DebugBreak();
     }
     
-    VkPhysicalDevice *devices = ArenaAlloc(&scratchSpace, sizeof(VkPhysicalDevice)*deviceCount); // TODO: Things like this should use the temp alloc
+    VkPhysicalDevice *devices = ArenaAlloc(&scratchSpace, sizeof(VkPhysicalDevice)*deviceCount);
     vkEnumeratePhysicalDevices(vk.instance, &deviceCount, devices);
     
     for (usize i = 0; i < deviceCount; ++i) {

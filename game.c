@@ -3,7 +3,6 @@
 
 #include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
 
 Vector2 pos = {0};
 
@@ -141,6 +140,25 @@ void GameUpdateAndRender(FrameInfo *info) {
     DrawCircleEx(thingyPos, 10, colorMix, colorMix, 0);
 
     DrawCircleEx((Vector2){800, 500}, 50, colorMix, colorMix, 0);
+
+    static b32 toggle = false;
+    hover = IsPointInRect(GetMousePosition(), (Vector2){100, 500}, (Vector2){50, 50});
+    b32 released = IsMouseButtonReleased(MouseButtonLeft);
+
+    if (released && hover) toggle = !toggle;
+
+    GroupBegin();
+    DrawRectangleEx((Vector2){100, 500}, (Vector2){50, 50}, (Vector4){0}, ColorFromHex(0xE06B80FF), 0);
+
+    if (toggle) {
+        DrawLineEx((Vector2) {100, 500}, Vector2Add((Vector2) {100, 500}, (Vector2) {50, 50}), 2,
+                   ColorFromHex(0xCD2C58FF), ColorFromHex(0xCD2C58FF), 0);
+        DrawLineEx((Vector2) {100 + 50, 500}, Vector2Add((Vector2) {100, 500}, (Vector2) {0, 50}), 2,
+                   ColorFromHex(0xCD2C58FF), ColorFromHex(0xCD2C58FF), 0);
+    }
+
+    DrawRectangleOutlineEx((Vector2){100, 500}, (Vector2){50, 50}, (Vector4){0}, 2, ColorFromHex(0xCD2C58FF), hover ? 1 : 0);
+    GroupEnd();
 
     RendererSubmitFrame();
 
