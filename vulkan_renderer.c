@@ -1423,7 +1423,7 @@ void CreateTextureImage() {
 
     u8 *bitmap = ArenaAlloc(&scratchSpace, 512*512);
 
-    stbtt_BakeFontBitmap(fontFile, 0, 100, bitmap, 512, 512, 32, 96, vk.charData);
+    stbtt_BakeFontBitmap(fontFile, 0, 50, bitmap, 512, 512, 32, 96, vk.charData);
 
     VkDeviceSize bitmapSize = 512*512;
 

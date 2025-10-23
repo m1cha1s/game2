@@ -1,6 +1,7 @@
 #include "platform.h"
 
 #include "game.c"
+#include "ui.c"
 #include "vulkan_renderer.c"
 #include "common.c"
 
@@ -1272,6 +1273,7 @@ void *MemoryReserve(usize size) {
 
 void  MemoryCommit(void *ptr, usize size) {
     mprotect(ptr, size, PROT_READ|PROT_WRITE);
+    madvise(ptr, size, MADV_WILLNEED);
 }
 
 void  MemoryDecommit(void *ptr, usize size) {

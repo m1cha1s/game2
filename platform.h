@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 
 typedef int8_t   s8;
 typedef int16_t s16;
@@ -37,6 +38,7 @@ typedef struct Vector4 {
 } Vector4;
 
 Vector4 Vector4Lerp(Vector4 a, Vector4 b, f32 t);
+Vector4 Vector42DLerp(Vector4 a, Vector4 b, Vector4 c, Vector4 d, Vector2 t);
 
 #ifndef true
 #define true 1
@@ -50,12 +52,13 @@ Vector4 Vector4Lerp(Vector4 a, Vector4 b, f32 t);
 #define NULL ((void*)0)
 #endif
 
-#define KB(x) (x*1024)
-#define MB(x) KB(x)*1024
-#define GB(x) MB(x)*1024
+#define KB(x) (x*1024llu)
+#define MB(x) KB(x)*1024llu
+#define GB(x) MB(x)*1024llu
 
 #define SCRATCH_SPACE_SIZE MB(4)
 
+#define IsBitSet(v, b) (((v) & (b)) == (b))
 #define Assert(cond) do { if (!(cond)) { DebugBreak(); } } while(0)
 #define Lerp(a, b, t) ((a) + (t) * ((b) - (a)))
 #define Min(a,b) ((a) < (b) ? (a) : (b))
@@ -68,8 +71,8 @@ Vector4 Vector4Lerp(Vector4 a, Vector4 b, f32 t);
 #define Align(n) __attribute__((aligned(n)))
 usize CStringLength(const char *cstr);
 
-#define DLLPushBackNP(first, last, node, next, prev) (((first)==0?(first)=(last)=(node):(last)->next=(node),(node)->prev=(last),(last)=(node)),(node)->next=NULL)
-#define DLLRemoveNP(first, last, node, next, prev) (((first)==(node)?((f)=(f)->next,(f)->prev=NULL):((l)==(node)?((l)=(l)->prev,(l)->next=NULL):((node)->prev->next=(node)->next))))
+#define DLLPushBackNP(first, last, node, next, prev) (((first)==0?((first)=(last)=(node)):((last)->next=(node),(node)->prev=(last),(last)=(node))),(node)->next=NULL)
+#define DLLRemoveNP(first, last, node, next, prev) (((first)==(last) && (first)==(node))?((first)=(last)=NULL):(((first)==(node)?((first)=(first)->next,(first)->prev=NULL):((last)==(node)?((last)=(last)->prev,(last)->next=NULL):((node)->prev->next=(node)->next)))))
 
 #define DLLPushBack(first, last, node) DLLPushBackNP((first), (last), (node), next, prev)
 #define DLLPushFront(first, last, node) DLLPushBackNP((last), (first), (node), prev, next)
@@ -102,9 +105,13 @@ void *ArrayGrowf(ArrayHeader *header, void *data, usize elemSize, usize addCount
 #define SliceDef(T) typedef struct { usize length; T *data; } Slice(T)
 #define SliceDefName(T, name) typedef struct { usize length; T *data; } Slice(name)
 
-SliceDef(u8);
+typedef struct {
+    u8 *data;
+    usize length;
+} String;
+#define S(s) ((String){.data=(u8*)(s), .length=CStringLength((s))})
 
-typedef Slice(u8) String;
+usize HashString(String string);
 
 typedef struct Arena {
     usize *memory;
@@ -119,6 +126,8 @@ void ArenaReset(Arena *arena);
 void ArenaFree(Arena *arena);
 
 extern Arena scratchSpace;
+
+String StringToArena(Arena *arena, String str);
 
 typedef struct PoolNode PoolNode;
 struct PoolNode {
@@ -179,6 +188,10 @@ typedef struct FrameInfo {
 
 extern void GameInit(void);
 extern void GameUpdateAndRender(FrameInfo *info);
+
+Vector4 ColorFromHex(u32 hex);
+b32 IsPointInRect(Vector2 point, Vector2 pos, Vector2 dims);
+b32 IsPointInCircle(Vector2 point, Vector2 pos, f32 radius);
 
 void DebugBreak(void);
 

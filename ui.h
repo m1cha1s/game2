@@ -1,0 +1,131 @@
+//
+// Created by Michał Sulej on 22/10/2025.
+//
+
+#ifndef GAME2_UI_H
+#define GAME2_UI_H
+
+#include "renderer.h"
+#include "platform.h"
+
+#define UI_HASHTABLE_SIZE 1024
+
+typedef enum {
+    UIDimNone,
+    UIDimPixels,
+    UIDimTextContent,
+    UIDimChildrenSum,
+    UIDimGrow,
+    UIDimSameAsWidth,
+} UIDimKind;
+
+typedef enum {
+    UIDimAxisX,
+    UIDimAxisY,
+    UIDimAxisCount,
+}UIDimAxis;
+
+typedef struct {
+    UIDimKind kind;
+    f32 size;
+} UIDim;
+
+enum {
+    UIFlagsLayoutH = (1llu<<0),
+    UIFlagsScrollable = (1llu<<1),
+    UIFlagsAlignCenter = (1llu<<2),
+};
+
+typedef struct {
+    f32 padding[UIDimAxisCount];
+    f32 childGap[UIDimAxisCount];
+    f32 fontSize;
+    Vector4 roundness;
+    f32 outlineWidth;
+
+    f32 checkBoxSize;
+    f32 radialSize;
+
+    Vector4 backgroundColor, outlineColor, textColor;
+} UIStyle;
+
+typedef struct UINode UINode;
+
+typedef void (*UINodeDrawProc)(UINode *node);
+
+struct UINode {
+    UINode *next, *prev;
+    UINode *parent;
+    UINode *firstChild, *lastChild;
+    UINode *hashNext, *hashPrev;
+
+    usize hash;
+
+    UIDim dims[UIDimAxisCount];
+
+    f32 pos[UIDimAxisCount];
+    f32 size[UIDimAxisCount];
+
+    String text;
+    usize lastFrame;
+
+    u32 flags;
+    UINodeDrawProc drawProc;
+
+    b32 dragging;
+    Vector2 draggingOffset;
+    Vector2 value;
+
+    UIStyle style;
+    Vector4 cornerColors[4];
+
+    f32 glowStrength;
+};
+
+typedef struct UINodeHashEntry {
+    UINode *first;
+    UINode *last;
+} UINodeHashEntry;
+
+typedef struct {
+    Arena uiArena;
+    UINode *uiNodeFreeList;
+
+    b32 mouseCaptured;
+
+    UINode *root;
+    UINode *parent;
+
+    UIStyle style;
+
+    usize frameNum;
+    UINodeHashEntry hashTable[UI_HASHTABLE_SIZE];
+} UIState;
+
+extern UIState *currentState; // TODO: Move to thread local storage
+
+void UIInit(UIState *state, usize arenaSize);
+void UIFree(UIState *state);
+
+UINode *UICreateNode(String key);
+
+void UISetStyle(UIStyle style);
+
+void UIBegin(UIState *state, Vector2 pos, Vector2 dims);
+void UIEnd(void);
+
+void UIPushParent(UINode *node);
+void UIPopParent(void);
+
+#define UIText(t) UITextEx((t), (t))
+void UITextEx(String key, String text);
+
+UINode *UIContainerFit(String key, u32 flags);
+b32 UIButton(String key, String text);
+
+b32 UICheckBox(String key);
+
+void UICircle(String key);
+Vector2 UI2DPicker(String key, f32 width, Vector4 colorUL, Vector4 colorUR, Vector4 colorBL, Vector4 colorBR);
+
+#endif //GAME2_UI_H

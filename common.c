@@ -73,6 +73,12 @@ Vector4 Vector4Lerp(Vector4 a, Vector4 b, f32 t) {
     };
 }
 
+Vector4 Vector42DLerp(Vector4 a, Vector4 b, Vector4 c, Vector4 d, Vector2 t) {
+    Vector4 colorUpperMix = Vector4Lerp(a, b, Clamp(t.x, 0, 1));
+    Vector4 colorBottomMix = Vector4Lerp(c, d, Clamp(t.x, 0, 1));
+    return Vector4Lerp(colorUpperMix, colorBottomMix, Clamp(t.y, 0, 1));
+}
+
 static usize RoundToWordSize(usize size) {
     usize rem = size % sizeof(usize);
     if (rem) size += sizeof(usize)-rem;
@@ -135,4 +141,40 @@ void *PoolAllocf(Arena *arena, PoolNode **pool, usize itemSize) {
     }
 
     return ArenaAlloc(arena, itemSize);
+}
+
+usize HashString(String string) {
+    usize hash = 2166136261u;
+    for (int i = 0; i < string.length; i++) {
+        hash ^= string.data[i];
+        hash *= 16777619;
+    }
+    return hash;
+}
+
+String StringToArena(Arena *arena, String str) {
+    u8 *data = ArenaAlloc(arena, str.length);
+    MemoryCopy(str.data, data, str.length);
+    return (String){.data=data,.length=str.length};
+}
+
+Vector4 ColorFromHex(u32 hex) {
+    u8 a = 0xff & hex;
+    hex >>= 8;
+    u8 b = 0xff & hex;
+    hex >>= 8;
+    u8 g = 0xff & hex;
+    hex >>= 8;
+    u8 r = 0xff & hex;
+
+    return (Vector4){r/255.f, g/255.f, b/255.f, a/255.f};
+}
+
+b32 IsPointInRect(Vector2 point, Vector2 pos, Vector2 dims) {
+    Vector2 endPoint = Vector2Add(pos, dims);
+    return point.x > pos.x && point.y > pos.y && point.x < endPoint.x && point.y < endPoint.y;
+}
+
+b32 IsPointInCircle(Vector2 point, Vector2 pos, f32 radius) {
+    return Vector2Mag(Vector2Sub(point, pos)) < radius;
 }
