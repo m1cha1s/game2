@@ -602,6 +602,20 @@ void UIDrawTextFieldProc(UINode *node) {
                node->style.fontSize,
                node->text,
                node->style.textColor);
+
+    Vector2 p1 = pos;
+
+    p1.x += MeasureString((String){node->text.data, Min(node->cursor, node->text.length)}).x + node->style.padding[UIDimAxisX];
+    p1.y += node->style.padding[UIDimAxisY];
+
+    Vector2 p2 = pos;
+
+    p2.x = p1.x;
+    p2.y = p1.y+dims.y-2*node->style.padding[UIDimAxisY];
+
+    Vector4 cursorColor = {1,1,1,1};
+
+    DrawLineEx(p1, p2, node->style.outlineWidth, cursorColor, cursorColor, 0);
 }
 
 
@@ -613,8 +627,6 @@ String UITextField(String key) {
     node->dims[UIDimAxisY].minSize = node->style.fontSize + 2*node->style.padding[UIDimAxisY];
 
     node->drawProc = UIDrawTextFieldProc;
-
-    node->text = (String){.data = node->editableString.data, .length = node->editableString.length};
 
     Vector2 pos = {node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
     Vector2 dims = {node->size[UIDimAxisX], node->size[UIDimAxisY]};
@@ -640,14 +652,19 @@ String UITextField(String key) {
             node->active = false;
         }
 
-        while ((ev = GetKeyEvent()).key != KeyUnknown) {
+        while ((ev = GetKeyEvent()).valid) {
             if (ev.key == KeyEscape) {
                 currentState->inputCaptured = false;
                 node->active = false;
+            } else if (ev.codepoint >= 32 && ev.codepoint <= 32+96 && ev.pressed){
+                ArrayPush(node->editableString, (u8)ev.codepoint);
+                ++node->cursor;
             }
         }
         // TODO: handle the keyboard/mouse input
     }
+
+    node->text = (String){.data = node->editableString.data, .length = node->editableString.length};
 
     return node->text;
 }

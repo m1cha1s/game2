@@ -1050,27 +1050,39 @@ OSX_HandleEvents(id window, id event)
         case 12: { // Modifiers
             NSUInteger mods = objc_msgSend_t(NSUInteger)(event, sel("modifierFlags"));
         } break;
-        case 10: { // Key up
+        case 10: { // Key down
             u16 keyCode = objc_msgSend_t(u16)(event, sel("keyCode"));
             KeyboardKey key = OSX_ConvertKeyCode(keyCode);
-            if (key == KeyUnknown) goto exitWithPass;
+//            if (key == KeyUnknown) goto exitWithPass;
+            id chars = objc_msgSend_t(id)(event, sel("characters"));
+
+            u8 *zstr = objc_msgSend_t(u8 *)(chars, sel("UTF8String"));
 
             KeyEvent *event = ArenaAlloc(&eventArena, sizeof(*event));
 
+            if (!zstr) event->codepoint = 0;
+            else event->codepoint = zstr[0];
             event->key = key;
-            event->pressed = false;
+            event->pressed = true;
+            event->valid = true;
 
             DLLPushBack(firstKeyEvent, lastKeyEvent, event);
         } break;
-        case 11: { // Key down
+        case 11: { // Key up
             u16 keyCode = objc_msgSend_t(u16)(event, sel("keyCode"));
             KeyboardKey key = OSX_ConvertKeyCode(keyCode);
-            if (key == KeyUnknown) goto exitWithPass;
+//            if (key == KeyUnknown) goto exitWithPass;
+            id chars = objc_msgSend_t(id)(event, sel("characters"));
+
+            u8 *zstr = objc_msgSend_t(u8 *)(chars, sel("UTF8String"));
 
             KeyEvent *event = ArenaAlloc(&eventArena, sizeof(*event));
 
+            if (!zstr) event->codepoint = 0;
+            else event->codepoint = zstr[0];
             event->key = key;
-            event->pressed = true;
+            event->pressed = false;
+            event->valid = true;
 
             DLLPushBack(firstKeyEvent, lastKeyEvent, event);
         } break;
@@ -1377,6 +1389,8 @@ KeyEvent GetKeyEvent() {
     KeyEvent ev = {
         .key = firstKeyEvent->key,
         .pressed = firstKeyEvent->pressed,
+        .codepoint = firstKeyEvent->codepoint,
+        .valid = firstKeyEvent->valid,
     };
 
     DLLRemove(firstKeyEvent, lastKeyEvent, firstKeyEvent);

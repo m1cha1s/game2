@@ -184,7 +184,9 @@ typedef struct KeyEvent KeyEvent;
 struct KeyEvent {
     KeyEvent *next, *prev;
     KeyboardKey key;
+    u32 codepoint;
     b32 pressed;
+    b32 valid;
 };
 
 SliceDef(Gamepad);
