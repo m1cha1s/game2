@@ -999,6 +999,16 @@ OSX_PopPool(id pool)
     objc_msgSend_id(pool, sel("drain"));
 }
 
+static KeyboardKey OSX_ConvertKeyCode(u16 keycode) {
+    switch (keycode) {
+        case kVK_Escape: return KeyEscape;
+        default: return KeyUnknown;
+    }
+}
+
+Arena eventArena = {0};
+KeyEvent *firstKeyEvent = NULL, *lastKeyEvent = NULL;
+
 void
 OSX_HandleEvents(id window, id event)
 {
@@ -1037,7 +1047,35 @@ OSX_HandleEvents(id window, id event)
             mouseButtons[MouseButtonMiddle].down = false;
             objc_msgSend_void_id(NSApp, sel("sendEvent:"), event);
         } break;
+        case 12: { // Modifiers
+            NSUInteger mods = objc_msgSend_t(NSUInteger)(event, sel("modifierFlags"));
+        } break;
+        case 10: { // Key up
+            u16 keyCode = objc_msgSend_t(u16)(event, sel("keyCode"));
+            KeyboardKey key = OSX_ConvertKeyCode(keyCode);
+            if (key == KeyUnknown) goto exitWithPass;
+
+            KeyEvent *event = ArenaAlloc(&eventArena, sizeof(*event));
+
+            event->key = key;
+            event->pressed = false;
+
+            DLLPushBack(firstKeyEvent, lastKeyEvent, event);
+        } break;
+        case 11: { // Key down
+            u16 keyCode = objc_msgSend_t(u16)(event, sel("keyCode"));
+            KeyboardKey key = OSX_ConvertKeyCode(keyCode);
+            if (key == KeyUnknown) goto exitWithPass;
+
+            KeyEvent *event = ArenaAlloc(&eventArena, sizeof(*event));
+
+            event->key = key;
+            event->pressed = true;
+
+            DLLPushBack(firstKeyEvent, lastKeyEvent, event);
+        } break;
         default: {
+exitWithPass:
             objc_msgSend_void_id(NSApp, sel("sendEvent:"), event);
         } break;
     }
@@ -1048,11 +1086,14 @@ b32 osx_initialized = false;
 void OSX_WindowDidResize(id self, SEL sel, id notification) {
     if (!osx_initialized) return;
 
+    NSSize s = OSX_ContentBackingSize(window);
+    frameInfo.resolution = (Vector2){s.width, s.height};
     GameUpdateAndRender(&frameInfo);
 }
 
 int main(int argc, char **argv) {
     ArenaInit(&scratchSpace, SCRATCH_SPACE_SIZE);
+    ArenaInit(&eventArena, KB(16));
 
     id autoreleasePool = OSX_PushPool();
     
@@ -1207,6 +1248,10 @@ int main(int argc, char **argv) {
         for (int i = 0; i < ArrayCount(mouseButtons); ++i) {
             mouseButtons[i].changed = false;
         }
+
+        ArenaReset(&eventArena);
+        firstKeyEvent = NULL;
+        lastKeyEvent = NULL;
         
         u64 frameEnd = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         deltaTimeNs = frameEnd - prevTimestamp;
@@ -1324,4 +1369,17 @@ b32 IsMouseButtonDown(MouseButton button) {
 
 b32 IsMouseButtonUp(MouseButton button) {
     return !mouseButtons[button].down;
+}
+
+KeyEvent GetKeyEvent() {
+    if (!firstKeyEvent) return (KeyEvent){0};
+
+    KeyEvent ev = {
+        .key = firstKeyEvent->key,
+        .pressed = firstKeyEvent->pressed,
+    };
+
+    DLLRemove(firstKeyEvent, lastKeyEvent, firstKeyEvent);
+
+    return ev;
 }

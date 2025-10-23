@@ -76,7 +76,7 @@ usize CStringLength(const char *cstr);
 
 #define DLLPushBack(first, last, node) DLLPushBackNP((first), (last), (node), next, prev)
 #define DLLPushFront(first, last, node) DLLPushBackNP((last), (first), (node), prev, next)
-#define DLLPushRemove(first, last, node) DLLPushRemoveNP((first), (last), (node), next, prev)
+#define DLLRemove(first, last, node) DLLRemoveNP((first), (last), (node), next, prev)
 
 #define StackPushN(first, node, next) ((first)==0?((first)=(node),(node)->next=0):((node)->next=(first),(first)=(node)))
 #define StackPopN(first, next) ((first)==0?(0):((first)=(first)->next))
@@ -105,7 +105,7 @@ void *ArrayGrowf(ArrayHeader *header, void *data, usize elemSize, usize addCount
 #define SliceDef(T) typedef struct { usize length; T *data; } Slice(T)
 #define SliceDefName(T, name) typedef struct { usize length; T *data; } Slice(name)
 
-typedef struct {
+typedef struct String {
     u8 *data;
     usize length;
 } String;
@@ -175,6 +175,18 @@ typedef enum {
     MouseButtonCount,
 } MouseButton;
 
+typedef enum {
+    KeyUnknown,
+    KeyEscape,
+} KeyboardKey;
+
+typedef struct KeyEvent KeyEvent;
+struct KeyEvent {
+    KeyEvent *next, *prev;
+    KeyboardKey key;
+    b32 pressed;
+};
+
 SliceDef(Gamepad);
 
 typedef struct FrameInfo {
@@ -203,6 +215,8 @@ void  MemoryRelease(void *ptr, usize size);
 
 void GetFramebufferSize(u32 *width, u32 *height);
 b32 DidFramebufferResize(void);
+
+KeyEvent GetKeyEvent();
 
 Slice(Gamepad) GetGamepads(void);
 Vector2 GetMousePosition(void);

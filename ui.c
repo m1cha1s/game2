@@ -52,6 +52,13 @@ UINode *UICreateNode(String key) {
     return node;
 }
 
+void UIDrawRoot(UINode *node) {
+    Vector2 pos = {node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
+    Vector2 dims = {node->size[UIDimAxisX], node->size[UIDimAxisY]};
+    DrawRectangleEx(pos, dims, node->style.roundness, node->style.backgroundColor, 0);
+    DrawRectangleOutlineEx(pos, dims, node->style.roundness, node->style.outlineWidth, node->style.outlineColor, 0);
+}
+
 void UIBegin(UIState *state, Vector2 pos, Vector2 dims) {
     currentState = state;
 
@@ -69,6 +76,8 @@ void UIBegin(UIState *state, Vector2 pos, Vector2 dims) {
 
     currentState->root->size[UIDimAxisX] = dims.x;
     currentState->root->size[UIDimAxisY] = dims.y;
+
+    currentState->root->drawProc = UIDrawRoot;
 
     UIPushParent(currentState->root);
 }
@@ -114,8 +123,10 @@ static void UISizeHorizontal(UINode *root) {
 
                 current->size[UIDimAxisX] = val + 2*current->style.padding[UIDimAxisX] + (childCount ? (childCount-1)*current->style.childGap[UIDimAxisX] : 0);
             } break;
-            case UIDimSameAsWidth:
             case UIDimGrow: {
+                UISizeHorizontal(current);
+            } break;
+            case UIDimSameAsWidth: {
                 Assert(0);
             } break;
             default: break;
@@ -124,7 +135,51 @@ static void UISizeHorizontal(UINode *root) {
     }
 }
 
-static void UIGrowHorizontal(UINode *root) {}
+static void UIGrowHorizontal(UINode *root) {
+    UINode *current = root->firstChild;
+
+    usize childCount = 0;
+    usize growableCount = 0;
+    f32 nonGrowableSize = 0;
+
+    while (current) {
+        ++childCount;
+        switch (current->dims[UIDimAxisX].kind) {
+            case UIDimGrow: {
+                if (IsBitSet(root->flags, UIFlagsLayoutH)) {
+                    ++growableCount;
+                }
+            } break;
+            default: {
+                if (IsBitSet(root->flags, UIFlagsLayoutH)) {
+                    nonGrowableSize += current->size[UIDimAxisX];
+                }
+            } break;
+        }
+
+        current = current->next;
+    }
+
+    if (!growableCount) growableCount = 1;
+
+    current = root->firstChild;
+
+    f32 sizeForChild = (root->size[UIDimAxisX] - 2*root->style.padding[UIDimAxisX] - (childCount-1)*root->style.childGap[UIDimAxisX] - nonGrowableSize) / growableCount;
+
+    while (current) {
+        switch (current->dims[UIDimAxisX].kind) {
+            case UIDimGrow: {
+                current->size[UIDimAxisX] = sizeForChild;
+            } break;
+            default: {
+            } break;
+        }
+
+        UIGrowHorizontal(current);
+
+        current = current->next;
+    }
+}
 
 static void UISizeVertical(UINode *root) {
     if (!root) return;
@@ -162,7 +217,7 @@ static void UISizeVertical(UINode *root) {
                 current->size[UIDimAxisY] = current->size[UIDimAxisX];
             } break;
             case UIDimGrow: {
-                Assert(0);
+                UISizeVertical(current);
             } break;
             default: break;
         }
@@ -170,7 +225,51 @@ static void UISizeVertical(UINode *root) {
     }
 }
 
-static void UIGrowVertical(UINode *root) {}
+static void UIGrowVertical(UINode *root) {
+    UINode *current = root->firstChild;
+
+    usize childCount = 0;
+    usize growableCount = 0;
+    f32 nonGrowableSize = 0;
+
+    while (current) {
+        ++childCount;
+        switch (current->dims[UIDimAxisY].kind) {
+            case UIDimGrow: {
+                if (!IsBitSet(root->flags, UIFlagsLayoutH)) {
+                    ++growableCount;
+                }
+            } break;
+            default: {
+                if (!IsBitSet(root->flags, UIFlagsLayoutH)) {
+                    nonGrowableSize += current->size[UIDimAxisY];
+                }
+            } break;
+        }
+
+        current = current->next;
+    }
+
+    if (!growableCount) growableCount = 1;
+
+    current = root->firstChild;
+
+    f32 sizeForChild = (root->size[UIDimAxisY] - 2*root->style.padding[UIDimAxisY] - (childCount-1)*root->style.childGap[UIDimAxisY] - nonGrowableSize) / growableCount;
+
+    while (current) {
+        switch (current->dims[UIDimAxisY].kind) {
+            case UIDimGrow: {
+                current->size[UIDimAxisY] = sizeForChild;
+            } break;
+            default: {
+            } break;
+        }
+
+        UIGrowVertical(current);
+
+        current = current->next;
+    }
+}
 
 static void UIPosition(UINode *root) {
     if (!root) return;
@@ -184,8 +283,8 @@ static void UIPosition(UINode *root) {
             b32 h = IsBitSet(root->flags, UIFlagsLayoutH);
             if ((h && (i == UIDimAxisX)) || ((!h) && (i == UIDimAxisY))) {
                 pos[i] += current->size[i] + root->style.childGap[i];
-            } else if (IsBitSet(root->flags, UIFlagsAlignCenter) && (root->size[i] - root->style.padding[UIDimAxisX]) > current->size[i]){
-                current->pos[i] += (root->size[i] - root->style.padding[UIDimAxisX] - current->size[i])/2;
+            } else if (IsBitSet(root->flags, UIFlagsAlignCenter) && (root->size[i] - 2*root->style.padding[i]) >= current->size[i]){
+                current->pos[i] += (root->size[i] - 2*root->style.padding[i] - current->size[i])/2;
             }
         }
         UIPosition(current);
@@ -204,22 +303,22 @@ static void UILayout(UINode *root) {
 void UIDraw(UINode *root) {
     if (!root) return;
 
-    if (root->drawProc) root->drawProc(root);
+    if (root->size[UIDimAxisX] > 0|| root->size[UIDimAxisY] > 0) {
+        if (root->drawProc) root->drawProc(root);
+        UIDraw(root->firstChild);
+    }
 
-    UIDraw(root->firstChild);
     UIDraw(root->next);
 }
 
 void UIEnd(void) {
-    // TODO: implement
-
-    // Clear stale nodes
     for (usize i = 0; i < UI_HASHTABLE_SIZE; ++i) {
         UINode *current = currentState->hashTable[i].first;
 
         while (current) {
             if (current->lastFrame != currentState->frameNum) {
                 DLLRemoveNP(currentState->hashTable[i].first, currentState->hashTable[i].last, current, hashNext, hashPrev);
+                printf("Puriging %lu\n", current->hash);
                 PoolFree(currentState->uiNodeFreeList, current);
             }
             current = current->hashNext;
@@ -252,11 +351,38 @@ void UITextEx(String key, String text) {
     node->text = text;
 }
 
+void UIDrawRect(UINode *node) {
+    Vector2 pos = {node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
+    Vector2 dims = {node->size[UIDimAxisX], node->size[UIDimAxisY]};
+    DrawRectangleOutlineEx(pos, dims, node->style.roundness, node->style.outlineWidth, node->style.outlineColor, 0);
+}
+
 UINode *UIContainerFit(String key, u32 flags) {
     UINode *node = UICreateNode(key);
 
     node->dims[UIDimAxisX].kind = UIDimChildrenSum;
     node->dims[UIDimAxisY].kind = UIDimChildrenSum;
+
+    node->flags = flags;
+
+//    node->drawProc = UIDrawRect;
+
+    return node;
+}
+
+UINode *UIContainerGrow(String key, u32 flags) {
+    UINode *node = UICreateNode(key);
+
+    node->dims[UIDimAxisX].kind = UIDimChildrenSum;
+    node->dims[UIDimAxisY].kind = UIDimChildrenSum;
+
+//    node->drawProc = UIDrawRect;
+
+    if (IsBitSet(flags, UIFlagsLayoutH)) {
+        node->dims[UIDimAxisX].kind = UIDimGrow;
+    } else {
+        node->dims[UIDimAxisY].kind = UIDimGrow;
+    }
 
     node->flags = flags;
 
@@ -302,11 +428,11 @@ b32 UIButton(String key, String text) {
     b32 hover = IsPointInRect(GetMousePosition(), (Vector2){node->pos[UIDimAxisX], node->pos[UIDimAxisY]}, (Vector2){node->size[UIDimAxisX], node->size[UIDimAxisY]});
     b32 released = IsMouseButtonReleased(MouseButtonLeft);
 
-    if (!currentState->mouseCaptured && hover) {
+    if (!currentState->inputCaptured && hover) {
         node->glowStrength = 1;
     }
 
-    return !currentState->mouseCaptured && hover && released;
+    return !currentState->inputCaptured && hover && released;
 }
 
 void UIDrawCircleProc(UINode *node) {
@@ -368,15 +494,15 @@ b32 UICheckBox(String key) {
     b32 released = IsMouseButtonReleased(MouseButtonLeft);
     b32 pressed = IsMouseButtonPressed(MouseButtonLeft);
 
-    if (!currentState->mouseCaptured && hover) node->glowStrength = 1;
-    else node->dragging = false;
+    if (!currentState->inputCaptured && hover) node->glowStrength = 1;
+    else node->active = false;
 
-    if (!currentState->mouseCaptured && hover && pressed) {
-        node->dragging = true;
+    if (!currentState->inputCaptured && hover && pressed) {
+        node->active = true;
     }
 
-    if (!currentState->mouseCaptured && hover && released && node->dragging) {
-        node->dragging = false;
+    if (!currentState->inputCaptured && hover && released && node->active) {
+        node->active = false;
         if (node->value.x > 0)
             node->value.x = 0;
         else
@@ -400,7 +526,7 @@ void UIDraw2DPicker(UINode *node) {
 
     Vector4 colorMix = Vector42DLerp(node->cornerColors[0], node->cornerColors[1], node->cornerColors[2], node->cornerColors[3], node->value);
 
-    DrawCircleEx(selectorPos, node->style.radialSize*0.5, colorMix, colorMix, 0);
+    DrawCircleEx(selectorPos, node->style.radialSize*0.7, colorMix, colorMix, 0);
 
     GroupEnd();
 }
@@ -408,8 +534,12 @@ void UIDraw2DPicker(UINode *node) {
 Vector2 UI2DPicker(String key, f32 width, Vector4 colorUL, Vector4 colorUR, Vector4 colorBL, Vector4 colorBR) {
     UINode *node = UICreateNode(key);
 
-    node->dims[UIDimAxisX].kind = UIDimPixels; // TODO: This should be probably growing
-    node->dims[UIDimAxisX].size = width;
+    if (width == 0)
+        node->dims[UIDimAxisX].kind = UIDimGrow; // TODO: This should be probably growing
+    else {
+        node->dims[UIDimAxisX].kind = UIDimPixels;
+        node->dims[UIDimAxisX].size = width;
+    }
     node->dims[UIDimAxisY].kind = UIDimSameAsWidth;
 
     node->drawProc = UIDraw2DPicker;
@@ -421,31 +551,103 @@ Vector2 UI2DPicker(String key, f32 width, Vector4 colorUL, Vector4 colorUR, Vect
 
     Vector2 pos = {node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
 
-    Vector2 selectorPos = Vector2Add(Vector2Scale(node->value, width), pos);
+    Vector2 selectorPos = Vector2Add(Vector2Scale(node->value, node->size[UIDimAxisX]), pos);
 
     b32 hover = IsPointInCircle(GetMousePosition(), selectorPos, node->style.radialSize);
+    b32 hoverRect = IsPointInRect(GetMousePosition(), pos, (Vector2){node->size[UIDimAxisX], node->size[UIDimAxisY]});
     b32 pressed = IsMouseButtonPressed(MouseButtonLeft);
     b32 released = IsMouseButtonReleased(MouseButtonLeft);
 
-    if (!currentState->mouseCaptured && hover) node->glowStrength = 1;
+    if (!currentState->inputCaptured && hover) node->glowStrength = 1;
 
-    if (!node->dragging && hover && pressed && !currentState->mouseCaptured) {
-        currentState->mouseCaptured = true;
-        node->dragging = true;
+    if (!node->active && hover && pressed && !currentState->inputCaptured) {
+        currentState->inputCaptured = true;
+        node->active = true;
         node->draggingOffset = Vector2Sub(selectorPos, GetMousePosition());
     }
 
-    if (released && node->dragging) {
-        currentState->mouseCaptured = false;
-        node->dragging = false;
+    if (!node->active && hoverRect && pressed && !currentState->inputCaptured) {
+        currentState->inputCaptured = true;
+        node->active = true;
+        node->draggingOffset = (Vector2){0};
     }
 
-    if (node->dragging) {
-        node->value = Vector2Scale(Vector2Sub(Vector2Add(GetMousePosition(), node->draggingOffset), pos), 1/width);
+    if (released && node->active) {
+        currentState->inputCaptured = false;
+        node->active = false;
+    }
+
+    if (node->active) {
+        node->value = Vector2Scale(Vector2Sub(Vector2Add(GetMousePosition(), node->draggingOffset), pos), 1/node->size[UIDimAxisX]);
 
         node->value.x = Clamp(node->value.x, 0, 1);
         node->value.y = Clamp(node->value.y, 0, 1);
     }
 
     return node->value;
+}
+
+void UIDrawTextFieldProc(UINode *node) {
+    Vector2 pos = {node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
+    Vector2 dims = {node->size[UIDimAxisX], node->size[UIDimAxisY]};
+
+    GroupBegin();
+
+    DrawRectangleEx(pos, dims, node->style.roundness, node->style.backgroundColor, 0);
+    DrawRectangleOutlineEx(pos, dims, node->style.roundness, node->style.outlineWidth, node->style.outlineColor, node->glowStrength);
+
+    GroupEnd();
+
+    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+MeasureString(node->text).y},
+               node->style.fontSize,
+               node->text,
+               node->style.textColor);
+}
+
+
+String UITextField(String key) {
+    UINode *node = UICreateNode(key);
+
+    node->dims[UIDimAxisX].kind = UIDimGrow;
+    node->dims[UIDimAxisY].kind = UIDimTextContent;
+    node->dims[UIDimAxisY].minSize = node->style.fontSize + 2*node->style.padding[UIDimAxisY];
+
+    node->drawProc = UIDrawTextFieldProc;
+
+    node->text = (String){.data = node->editableString.data, .length = node->editableString.length};
+
+    Vector2 pos = {node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
+    Vector2 dims = {node->size[UIDimAxisX], node->size[UIDimAxisY]};
+
+    b32 hover = IsPointInRect(GetMousePosition(), pos, dims);
+    b32 pressed = IsMouseButtonPressed(MouseButtonLeft);
+    b32 down = IsMouseButtonDown(MouseButtonLeft);
+
+    if (!node->active && hover) node->glowStrength = 1;
+
+    if (!currentState->inputCaptured && !node->active && hover && pressed) {
+        currentState->inputCaptured = true;
+        node->active = true;
+
+        node->cursor = 0; // TODO: Handle the cursor
+    }
+
+    if (node->active) {
+        KeyEvent ev = {0};
+
+        if (!hover && pressed) {
+            currentState->inputCaptured = false;
+            node->active = false;
+        }
+
+        while ((ev = GetKeyEvent()).key != KeyUnknown) {
+            if (ev.key == KeyEscape) {
+                currentState->inputCaptured = false;
+                node->active = false;
+            }
+        }
+        // TODO: handle the keyboard/mouse input
+    }
+
+    return node->text;
 }

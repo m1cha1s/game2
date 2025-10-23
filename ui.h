@@ -28,6 +28,7 @@ typedef enum {
 typedef struct {
     UIDimKind kind;
     f32 size;
+    f32 minSize;
 } UIDim;
 
 enum {
@@ -53,6 +54,8 @@ typedef struct UINode UINode;
 
 typedef void (*UINodeDrawProc)(UINode *node);
 
+ArrayDef(u8);
+
 struct UINode {
     UINode *next, *prev;
     UINode *parent;
@@ -72,12 +75,15 @@ struct UINode {
     u32 flags;
     UINodeDrawProc drawProc;
 
-    b32 dragging;
+    b32 active;
     Vector2 draggingOffset;
     Vector2 value;
 
     UIStyle style;
     Vector4 cornerColors[4];
+
+    Array(u8) editableString;
+    usize cursor;
 
     f32 glowStrength;
 };
@@ -91,7 +97,7 @@ typedef struct {
     Arena uiArena;
     UINode *uiNodeFreeList;
 
-    b32 mouseCaptured;
+    b32 inputCaptured;
 
     UINode *root;
     UINode *parent;
@@ -121,11 +127,13 @@ void UIPopParent(void);
 void UITextEx(String key, String text);
 
 UINode *UIContainerFit(String key, u32 flags);
+UINode *UIContainerGrow(String key, u32 flags);
 b32 UIButton(String key, String text);
 
 b32 UICheckBox(String key);
 
 void UICircle(String key);
 Vector2 UI2DPicker(String key, f32 width, Vector4 colorUL, Vector4 colorUR, Vector4 colorBL, Vector4 colorBR);
+String UITextField(String key);
 
 #endif //GAME2_UI_H

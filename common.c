@@ -137,8 +137,11 @@ void *PoolAllocf(Arena *arena, PoolNode **pool, usize itemSize) {
     if (*pool) {
         void *result = *pool;
         StackPop(*pool);
+        printf("Pool party :)\n");
         return result;
     }
+
+    printf("No pool party:(\n");
 
     return ArenaAlloc(arena, itemSize);
 }

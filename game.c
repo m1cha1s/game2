@@ -15,9 +15,17 @@ void GameInit(void) {
     SetGlowDistance(20);
 }
 
+f32 fps = 0;
+
 void GameUpdateAndRender(FrameInfo *info) {
-    UIBegin(&state, (Vector2){100, 100}, (Vector2){400, 400});
-    UISetStyle((UIStyle){.padding = {10, 10},
+    if (info->deltaTime) fps = (fps + 1/info->deltaTime)/2;
+//    printf("FPS: %f\n", fps);
+
+    Vector2 dims = info->resolution;
+    dims.x /= 2;
+
+    UIBegin(&state, (Vector2){0, 0}, dims);
+    UISetStyle((UIStyle){.padding = {20, 20},
                          .roundness = {10,10,10,10},
                          .fontSize = 50,
                          .childGap = {10, 20},
@@ -28,7 +36,7 @@ void GameUpdateAndRender(FrameInfo *info) {
                          .radialSize = 20,
                          .checkBoxSize = 50});
 
-    UIPushParent(UIContainerFit(S("container"), UIFlagsLayoutH));
+    UIPushParent(UIContainerGrow(S("container"), UIFlagsLayoutH | UIFlagsAlignCenter));
 
     UITextEx(S("testMessage"), S("Hello"));
     UITextEx(S("testMessage2"), S("Bye"));
@@ -50,13 +58,17 @@ void GameUpdateAndRender(FrameInfo *info) {
         printf("The auto button works2:)\n");
     }
 
-    UIPushParent(UIContainerFit(S("container2"), UIFlagsLayoutH | UIFlagsAlignCenter));
+    String tinput = UITextField(S("textInput"));
+
+    UIPushParent(UIContainerGrow(S("container2"), UIFlagsLayoutH | UIFlagsAlignCenter));
 
     Vector2 value = UI2DPicker(S("picker"), 200, ColorFromHex(0xff0000ff), ColorFromHex(0x00ff00ff), ColorFromHex(0x0000ffff),
                ColorFromHex(0x000000ff));
 
-    SetGlowColor(Vector42DLerp(ColorFromHex(0xff0000ff), ColorFromHex(0x00ff00ff), ColorFromHex(0x0000ffff),
-                               ColorFromHex(0x000000ff), value));
+    Vector4 color = Vector42DLerp(ColorFromHex(0xff0000ff), ColorFromHex(0x00ff00ff), ColorFromHex(0x0000ffff),
+                                  ColorFromHex(0x000000ff), value);
+
+    DrawCircleEx(Vector2Sub(info->resolution, (Vector2){100, 100}), 50, color, color, 0);
 
     if (UICheckBox(S("checkbox"))) {
         UIText(S("Checkboxing"));
