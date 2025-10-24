@@ -97,6 +97,8 @@ void *ArrayGrowf(ArrayHeader *header, void *data, usize elemSize, usize addCount
 
 #define ArrayPush(arr, elem) (ArrayMaybeGrow(arr, 1), (arr).data[(arr).length++]=(elem), 0)
 #define ArrayPop(arr) (--(arr).length, (arr).data[(arr).length])
+#define ArrayInsert(arr, idx, v) (ArrayMaybeGrow(arr, 1), MemoryCopy((arr).data+(idx), (arr).data+(idx)+1, (arr).length-(idx)), ++(arr).length, (arr).data[(idx)]=(v))
+#define ArrayRemove(arr, idx) (MemoryCopy((arr).data+(idx)+1, (arr).data+(idx), (arr).length-(idx)), --(arr).length)
 #define ArraySetLength(arr, len) ((arr).length < (len) ? ArrayMaybeGrow((arr), (len)-(arr).length), (arr).length = (len), 0 : ((arr).length = (len)))
 #define ArrayMaybeGrow(arr, n) ((arr).length + (n) > (arr).capacity ? (arr).data = ArrayGrowf((ArrayHeader*)&(arr), (arr).data, sizeof(*(arr).data), (n)), 0 : 0)
 #define ArrayFree(arr) ((arr).data ? MemoryRelease((arr).data, sizeof(*(arr).data)*(arr).capacity), 0 : 0)
@@ -178,6 +180,12 @@ typedef enum {
 typedef enum {
     KeyUnknown,
     KeyEscape,
+    KeyBackspace,
+    KeyDelete,
+    KeyLeft,
+    KeyRight,
+    KeyUp,
+    KeyDown,
 } KeyboardKey;
 
 typedef struct KeyEvent KeyEvent;

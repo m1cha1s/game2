@@ -1002,6 +1002,12 @@ OSX_PopPool(id pool)
 static KeyboardKey OSX_ConvertKeyCode(u16 keycode) {
     switch (keycode) {
         case kVK_Escape: return KeyEscape;
+        case kVK_Delete: return KeyBackspace;
+        case kVK_ForwardDelete: return KeyDelete;
+        case kVK_LeftArrow: return KeyLeft;
+        case kVK_RightArrow: return KeyRight;
+        case kVK_UpArrow: return KeyUp;
+        case kVK_DownArrow: return KeyDown;
         default: return KeyUnknown;
     }
 }

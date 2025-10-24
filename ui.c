@@ -615,7 +615,7 @@ void UIDrawTextFieldProc(UINode *node) {
 
     Vector4 cursorColor = {1,1,1,1};
 
-    DrawLineEx(p1, p2, node->style.outlineWidth, cursorColor, cursorColor, 0);
+    if (node->active) DrawLineEx(p1, p2, node->style.outlineWidth, cursorColor, cursorColor, 0);
 }
 
 
@@ -641,7 +641,7 @@ String UITextField(String key) {
         currentState->inputCaptured = true;
         node->active = true;
 
-        node->cursor = 0; // TODO: Handle the cursor
+        node->cursor = Clamp(node->cursor, 0, node->editableString.length); // TODO: Handle the cursor
     }
 
     if (node->active) {
@@ -656,10 +656,22 @@ String UITextField(String key) {
             if (ev.key == KeyEscape) {
                 currentState->inputCaptured = false;
                 node->active = false;
+            } else if (ev.key == KeyBackspace && ev.pressed) {
+                if (node->editableString.length && node->cursor>0) {
+                    --node->cursor;
+                    ArrayRemove(node->editableString, node->cursor);
+                }
+            } else if (ev.key == KeyDelete && ev.pressed) {
+                if (node->cursor < node->editableString.length && node->editableString.length-node->cursor) ArrayRemove(node->editableString, node->cursor);
+            } else if (ev.key == KeyLeft && ev.pressed) {
+                if (node->cursor > 0) --node->cursor;
+            } else if (ev.key == KeyRight && ev.pressed) {
+                ++node->cursor;
             } else if (ev.codepoint >= 32 && ev.codepoint <= 32+96 && ev.pressed){
-                ArrayPush(node->editableString, (u8)ev.codepoint);
+                ArrayInsert(node->editableString, node->cursor, (u8)ev.codepoint);
                 ++node->cursor;
             }
+            node->cursor = Clamp(node->cursor, 0, node->editableString.length);
         }
         // TODO: handle the keyboard/mouse input
     }
