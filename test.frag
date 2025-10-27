@@ -117,7 +117,9 @@ void main() {
     uint tileIdx = uint(tileCoords.x)-1+tileStride*(uint(tileCoords.y)-1);
     Tile tile = tiles[tileIdx];
 
-    //outColor = vec4(float(tile.count)/10, 0, 0, 1);
+    //float opCount = tile.count != 0 ? 10.f/float(tile.count) : 0;
+
+    //outColor = vec4(1-opCount, 0, 0, 1);
     //return;
 
 //    uint j = clamp(uint(uv.x/100), 0, commandCount);

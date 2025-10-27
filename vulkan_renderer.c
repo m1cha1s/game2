@@ -1151,7 +1151,20 @@ void CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyF
 }
 
 void ReallocBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer *buffer, VkDeviceMemory *memory) {
+    vkDestroyBuffer(vk.device, *buffer, NULL);
     vkFreeMemory(vk.device, *memory, NULL);
+
+    VkBufferCreateInfo bufferInfo = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = size,
+        .usage = usage,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+    };
+
+    if (vkCreateBuffer(vk.device, &bufferInfo, NULL, buffer) != VK_SUCCESS) {
+        printf("Failed to create buffer\n");
+        DebugBreak();
+    }
 
     VkMemoryRequirements memRequirements;
     vkGetBufferMemoryRequirements(vk.device, *buffer, &memRequirements);
@@ -1355,6 +1368,114 @@ void CreateDescriptorPool() {
     }
 }
 
+void UpdateDescriptorSets(u32 frame) {
+    VkDescriptorBufferInfo bufferInfo = {
+        .buffer = vk.uniformBuffers.data[frame],
+        .offset = 0,
+        .range = sizeof(Vector2),
+    };
+
+    VkDescriptorBufferInfo drawCmdListBufferInfo = {
+        .buffer = vk.drawCmdBuffers.data[frame],
+        .offset = 0,
+        .range = sizeof(vk.drawCmdList),
+    };
+
+    VkDescriptorBufferInfo tileBufferInfo = {
+        .buffer = vk.tileBuffers[frame],
+        .offset = 0,
+        .range = sizeof(Tile)*vk.gpuTilesCount,
+    };
+
+    VkDescriptorBufferInfo tileIndexBufferInfo = {
+        .buffer = vk.tileIndexBuffers[frame],
+        .offset = 0,
+        .range = sizeof(u32)*vk.gpuTileIndicesCount,
+    };
+
+
+    VkDescriptorBufferInfo tileMetadataBufferInfo = {
+        .buffer = vk.tileMetadataBuffers[frame],
+        .offset = 0,
+        .range = sizeof(TileMetadata),
+    };
+
+    VkDescriptorImageInfo fontInfo = {
+        .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        .imageView = vk.fontImageView,
+        .sampler = vk.fontSampler,
+    };
+
+    VkWriteDescriptorSet descWrite[] = {
+        {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = vk.descriptorSets.data[frame],
+            .dstBinding = 0,
+            .dstArrayElement = 0,
+            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+            .descriptorCount = 1,
+            .pBufferInfo = &bufferInfo,
+            .pImageInfo = NULL,
+            .pTexelBufferView = NULL,
+        },
+        {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = vk.descriptorSets.data[frame],
+            .dstBinding = 1,
+            .dstArrayElement = 0,
+            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            .descriptorCount = 1,
+            .pBufferInfo = &drawCmdListBufferInfo,
+            .pImageInfo = NULL,
+            .pTexelBufferView = NULL,
+        },
+        {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = vk.descriptorSets.data[frame],
+            .dstBinding = 4,
+            .dstArrayElement = 0,
+            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            .descriptorCount = 1,
+            .pBufferInfo = &tileBufferInfo,
+            .pImageInfo = NULL,
+            .pTexelBufferView = NULL,
+        },
+        {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = vk.descriptorSets.data[frame],
+            .dstBinding = 5,
+            .dstArrayElement = 0,
+            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            .descriptorCount = 1,
+            .pBufferInfo = &tileIndexBufferInfo,
+            .pImageInfo = NULL,
+            .pTexelBufferView = NULL,
+        },
+        {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = vk.descriptorSets.data[frame],
+            .dstBinding = 3,
+            .dstArrayElement = 0,
+            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            .descriptorCount = 1,
+            .pBufferInfo = &tileMetadataBufferInfo,
+            .pImageInfo = NULL,
+            .pTexelBufferView = NULL,
+        },
+        {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = vk.descriptorSets.data[frame],
+            .dstBinding = 2,
+            .dstArrayElement = 0,
+            .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            .descriptorCount = 1,
+            .pImageInfo = &fontInfo,
+        },
+    };
+
+    vkUpdateDescriptorSets(vk.device, ArrayCount(descWrite), descWrite, 0, NULL);
+}
+
 void CreateDescriptorSets() {
     {
         VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT] = { vk.descriptorSetLayout, vk.descriptorSetLayout, };
@@ -1373,111 +1494,7 @@ void CreateDescriptorSets() {
         }
 
         for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-            VkDescriptorBufferInfo bufferInfo = {
-                .buffer = vk.uniformBuffers.data[i],
-                .offset = 0,
-                .range = sizeof(Vector2),
-            };
-
-            VkDescriptorBufferInfo drawCmdListBufferInfo = {
-                .buffer = vk.drawCmdBuffers.data[i],
-                .offset = 0,
-                .range = sizeof(vk.drawCmdList),
-            };
-
-            VkDescriptorBufferInfo tileBufferInfo = {
-                .buffer = vk.tileBuffers[i],
-                .offset = 0,
-                .range = sizeof(Tile)*vk.gpuTilesCount,
-            };
-
-            VkDescriptorBufferInfo tileIndexBufferInfo = {
-                .buffer = vk.tileIndexBuffers[i],
-                .offset = 0,
-                .range = sizeof(u32)*vk.gpuTileIndicesCount,
-            };
-
-
-            VkDescriptorBufferInfo tileMetadataBufferInfo = {
-                .buffer = vk.tileMetadataBuffers[i],
-                .offset = 0,
-                .range = sizeof(TileMetadata),
-            };
-
-            VkDescriptorImageInfo fontInfo = {
-                .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                .imageView = vk.fontImageView,
-                .sampler = vk.fontSampler,
-            };
-
-            VkWriteDescriptorSet descWrite[] = {
-                {
-                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                    .dstSet = vk.descriptorSets.data[i],
-                    .dstBinding = 0,
-                    .dstArrayElement = 0,
-                    .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                    .descriptorCount = 1,
-                    .pBufferInfo = &bufferInfo,
-                    .pImageInfo = NULL,
-                    .pTexelBufferView = NULL,
-                },
-                {
-                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                    .dstSet = vk.descriptorSets.data[i],
-                    .dstBinding = 1,
-                    .dstArrayElement = 0,
-                    .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                    .descriptorCount = 1,
-                    .pBufferInfo = &drawCmdListBufferInfo,
-                    .pImageInfo = NULL,
-                    .pTexelBufferView = NULL,
-                },
-                {
-                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                    .dstSet = vk.descriptorSets.data[i],
-                    .dstBinding = 4,
-                    .dstArrayElement = 0,
-                    .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                    .descriptorCount = 1,
-                    .pBufferInfo = &tileBufferInfo,
-                    .pImageInfo = NULL,
-                    .pTexelBufferView = NULL,
-                },
-                {
-                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                    .dstSet = vk.descriptorSets.data[i],
-                    .dstBinding = 5,
-                    .dstArrayElement = 0,
-                    .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                    .descriptorCount = 1,
-                    .pBufferInfo = &tileIndexBufferInfo,
-                    .pImageInfo = NULL,
-                    .pTexelBufferView = NULL,
-                },
-                {
-                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                    .dstSet = vk.descriptorSets.data[i],
-                    .dstBinding = 3,
-                    .dstArrayElement = 0,
-                    .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                    .descriptorCount = 1,
-                    .pBufferInfo = &tileMetadataBufferInfo,
-                    .pImageInfo = NULL,
-                    .pTexelBufferView = NULL,
-                },
-                {
-                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                    .dstSet = vk.descriptorSets.data[i],
-                    .dstBinding = 2,
-                    .dstArrayElement = 0,
-                    .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                    .descriptorCount = 1,
-                    .pImageInfo = &fontInfo,
-                },
-            };
-
-            vkUpdateDescriptorSets(vk.device, ArrayCount(descWrite), descWrite, 0, NULL);
+            UpdateDescriptorSets(i);
         }
     }
 }
@@ -1807,6 +1824,8 @@ void RendererSubmitFrame() {
 
     u32 imageIndex;
     VkResult result = vkAcquireNextImageKHR(vk.device, vk.swapchain, UINT64_MAX, vk.imageAvailableSemaphores.data[vk.currentFrame], VK_NULL_HANDLE, &imageIndex);
+
+    UpdateDescriptorSets(vk.currentFrame);
 
     if (result == VK_ERROR_OUT_OF_DATE_KHR) {
         RecreateSwapchain();
