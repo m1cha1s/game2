@@ -52,6 +52,7 @@ struct TileEntry {
     TileEntryIndexBucket *first, *last;
     u64 hash;
     u32 x, y;
+    b32 grouping;
 };
 
 typedef struct TileEntryHashSetEntry {
@@ -1732,8 +1733,19 @@ void UpdateUniformBuffer() {
     MemoryCopy(&resolution, vk.uniformBuffersMapped.data[vk.currentFrame], sizeof(resolution));
 }
 
+static u64 HashXY(u32 x, u32 y) {
+    u64 x64 = x;
+    u64 y64 = y;
+
+    u64 xMasked = (x64 & 0xAAAAAAAA) | ((x64 & 0x55555555)<<32);
+    u64 yMasked = (y64 & 0x55555555) | ((y64 & 0xAAAAAAAA)<<32);
+
+    // return (x64 | (y64<<32));// ^ (x64+y64);
+    return (xMasked | yMasked);
+}
+
 static TileEntry *FindTileEntry(TileEntryHashSet *set, u32 x, u32 y) {
-    u64 hash = (u64)x | ((u64)y << 32);
+    u64 hash = HashXY(x,y);
 
     TileEntryHashSetEntry *row = &set->hashSet[hash%1024];
     TileEntry *current = row->first;
@@ -1750,7 +1762,7 @@ static TileEntry *GetTileEntry(TileEntryHashSet *set, u32 x, u32 y) {
     TileEntry *entry = FindTileEntry(set, x, y);
     if (entry) return entry;
     
-    u64 hash = (u64)x | ((u64)y << 32);
+    u64 hash = HashXY(x,y);
 
     TileEntryHashSetEntry *row = &set->hashSet[hash%1024];
     TileEntry *current = row->first;
@@ -1805,6 +1817,14 @@ void CreateTiles() {
 
     TileEntryHashSet tiles = {0};
 
+    b32 groupEnd = false;
+    b32 groupStarted = false;
+    b32 groupInit = false;
+    u32 groupBeginIdx = 0;
+
+    Vector2 groupAreaP1 = {0};
+    Vector2 groupAreaP2 = {0};
+    
     for (usize i = 0; i < vk.drawCmdList.cmdCount; ++i) {
         DrawCmd cmd = vk.drawCmdList.commands[i];
 
@@ -1833,15 +1853,33 @@ void CreateTiles() {
                 cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.glowDistance+cmd.radii.x, cmd.glowDistance+cmd.radii.x});
                 cmdDims = (Vector2){2*(cmd.glowDistance+cmd.radii.x) + cmd.dimensions.x, 2*(cmd.glowDistance+cmd.radii.x) + cmd.dimensions.y};
             } break;
-            case DrawCmdGroupBegin:
-            case DrawCmdGroupEnd: {
-                ArrayPush(vk.tileIndices, i);
+            case DrawCmdGroupBegin: {
+                groupStarted = true;
+                groupInit = true;
+                groupBeginIdx = i;
                 continue;
+            } break;
+            case DrawCmdGroupEnd: {
+                groupStarted = false;
+                groupEnd = true;
             } break;
             default: continue;
         }
 
         Vector2 cmdPos2 = Vector2Add(cmdPos, cmdDims);
+
+        if (groupEnd) {
+            cmdPos = groupAreaP1;
+            cmdPos2 = groupAreaP2;
+            groupEnd = false;
+        } else if (groupInit) {
+            groupAreaP1 = cmdPos;
+            groupAreaP2 = cmdPos2;
+            groupInit = false;
+        } else {
+            groupAreaP1 = (Vector2){Min(cmdPos.x, groupAreaP1.x), Min(cmdPos.y, groupAreaP1.y)};
+            groupAreaP2 = (Vector2){Max(cmdPos2.x, groupAreaP2.x), Max(cmdPos2.y, groupAreaP2.y)};
+        }
 
         u32 p0x = cmdPos.x/TILE_SIZE;
         u32 p0y = cmdPos.y/TILE_SIZE;
@@ -1851,6 +1889,10 @@ void CreateTiles() {
         for (u32 y = p0y; y <= p1y; ++y) {
             for (u32 x = p0x; x <= p1x; ++x) {
                 TileEntry *entry = GetTileEntry(&tiles, x, y);
+                if (groupStarted && !entry->grouping) {
+                    TileEntryAddCmdIndex(entry, groupBeginIdx);
+                }
+                entry->grouping = groupStarted;
                 TileEntryAddCmdIndex(entry, i);
             }
         }

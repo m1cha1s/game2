@@ -106,6 +106,7 @@ float ExpStep( float x, float n )
 
 void main() {
     vec4 color = vec4(0, 0, 0, 1);
+    vec4 color2 = vec4(0);
 
     float minDistance = 0;
     float maxShade = 0;
@@ -117,10 +118,11 @@ void main() {
     uint tileIdx = uint(tileCoords.x)-1+tileStride*(uint(tileCoords.y)-1);
     Tile tile = tiles[tileIdx];
 
-    //float opCount = tile.count != 0 ? 10.f/float(tile.count) : 0;
-
-    //outColor = vec4(1-opCount, 0, 0, 1);
+#if 0
+    float opCount = tile.count != 0 ? 5.f/float(tile.count) : 1;
+    color2 = vec4(1-opCount, 0, 0, 0.5);
     //return;
+#endif
 
 //    uint j = clamp(uint(uv.x/100), 0, commandCount);
 //    outColor = vec4(float(commands[j].type)/5, 0, 0, 1);
@@ -231,5 +233,5 @@ void main() {
 
 //    color.xyz = color.xyz * maxShade;
 
-    outColor = color;
+    outColor = vec4(mix(color.xyz, color2.xyz, color2.w), color.w);
 }
