@@ -39,6 +39,29 @@ typedef struct Tile {
 } Tile;
 ArrayDef(Tile);
 
+typedef struct TileEntryIndexBucket TileEntryIndexBucket;
+struct TileEntryIndexBucket {
+    TileEntryIndexBucket *next, *prev;
+    usize count;
+    u32 indices[INITIAL_TILE_CAP];
+};
+
+typedef struct TileEntry TileEntry;
+struct TileEntry {
+    TileEntry *next, *prev;
+    TileEntryIndexBucket *first, *last;
+    u64 hash;
+    u32 x, y;
+};
+
+typedef struct TileEntryHashSetEntry {
+    TileEntry *first, *last;
+} TileEntryHashSetEntry;
+
+typedef struct TileEntryHashSet {
+    TileEntryHashSetEntry hashSet[1024];
+} TileEntryHashSet;
+
 typedef struct {
     u32 type;
 
@@ -197,6 +220,8 @@ struct {
     VkSampler fontSampler;
 
     // Tile renderer
+
+    Arena tileArena;
 
     Array(Tile) tiles;
     usize gpuTilesCount;
@@ -1672,6 +1697,8 @@ void CreateTextureSampler() {
 }
 
 void RendererBegin(void) {
+    ArenaInit(&vk.tileArena, MB(1));
+
     CreateInstance();
     CreateSurface();
     PickPhysicalDevice();    
@@ -1705,6 +1732,63 @@ void UpdateUniformBuffer() {
     MemoryCopy(&resolution, vk.uniformBuffersMapped.data[vk.currentFrame], sizeof(resolution));
 }
 
+static TileEntry *FindTileEntry(TileEntryHashSet *set, u32 x, u32 y) {
+    u64 hash = (u64)x | ((u64)y << 32);
+
+    TileEntryHashSetEntry *row = &set->hashSet[hash%1024];
+    TileEntry *current = row->first;
+    
+    while (current) {
+        if (current->hash == hash) return current;
+        current = current->next;
+    }
+
+    return NULL;
+}
+
+static TileEntry *GetTileEntry(TileEntryHashSet *set, u32 x, u32 y) {
+    TileEntry *entry = FindTileEntry(set, x, y);
+    if (entry) return entry;
+    
+    u64 hash = (u64)x | ((u64)y << 32);
+
+    TileEntryHashSetEntry *row = &set->hashSet[hash%1024];
+    TileEntry *current = row->first;
+
+    entry = ArenaAlloc(&vk.tileArena, sizeof(TileEntry));
+    MemorySet(entry, sizeof(*entry), 0);
+    entry->hash = hash;
+    entry->x = x;
+    entry->y = y;
+
+    DLLPushBack(row->first, row->last, entry);
+
+    return entry;
+}
+
+static void TileEntryAddCmdIndex(TileEntry *entry, u32 idx) {
+    if (!entry->first) {
+        TileEntryIndexBucket *bucket = ArenaAlloc(&vk.tileArena, sizeof(TileEntryIndexBucket));
+        MemorySet(bucket, sizeof(*bucket), 0);
+        DLLPushBack(entry->first, entry->last, bucket);
+    }
+
+    TileEntryIndexBucket *current = entry->first;
+
+    while (current) {
+        if (current->count < ArrayCount(current->indices)) {
+            current->indices[current->count++] = idx;
+            return;
+        } else if (!current->next) {
+            TileEntryIndexBucket *bucket = ArenaAlloc(&vk.tileArena, sizeof(TileEntryIndexBucket));
+            MemorySet(bucket, sizeof(*bucket), 0);
+            DLLPushBack(entry->first, entry->last, bucket);
+        }
+
+        current = current->next;
+    }
+}
+
 void CreateTiles() {
     vk.tiles.length = 0;
     vk.tileIndices.length = 0;
@@ -1719,6 +1803,59 @@ void CreateTiles() {
     vk.tileMetadata.tileDims = (Vector2){TILE_SIZE, TILE_SIZE};
     vk.tileMetadata.tileStride = strideW;
 
+    TileEntryHashSet tiles = {0};
+
+    for (usize i = 0; i < vk.drawCmdList.cmdCount; ++i) {
+        DrawCmd cmd = vk.drawCmdList.commands[i];
+
+        Vector2 cmdPos = {0};
+        Vector2 cmdDims = {0};
+
+        switch (cmd.type) {
+            case DrawCmdCircle: {
+                cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.radii.x+cmd.glowDistance, cmd.radii.x+cmd.glowDistance});
+                cmdDims = (Vector2){2*(cmd.radii.x+cmd.glowDistance), 2*(cmd.radii.x+cmd.glowDistance)};
+            } break;
+            case DrawCmdLine: {
+                Vector2 p1 = {Min(cmd.positions[0].x, cmd.positions[1].x), Min(cmd.positions[0].y, cmd.positions[1].y)};
+                Vector2 p2 = {Max(cmd.positions[0].x, cmd.positions[1].x), Max(cmd.positions[0].y, cmd.positions[1].y)};
+
+                cmdPos = Vector2Sub(p1, (Vector2){cmd.radii.x+cmd.glowDistance, cmd.radii.x+cmd.glowDistance});
+                cmdDims = Vector2Add(Vector2Abs(Vector2Sub(p2, p1)), (Vector2){2*(cmd.radii.x+cmd.glowDistance), 2*(cmd.radii.x+cmd.glowDistance)});
+            } break;
+            case DrawCmdRect:
+            case DrawCmdRectWithTexture:
+            case DrawCmdRectWithFont: {
+                cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.glowDistance, cmd.glowDistance});
+                cmdDims = (Vector2){2*cmd.glowDistance + cmd.dimensions.x, 2*cmd.glowDistance + cmd.dimensions.y};
+            } break;
+            case DrawCmdRectLoop: {
+                cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.glowDistance+cmd.radii.x, cmd.glowDistance+cmd.radii.x});
+                cmdDims = (Vector2){2*(cmd.glowDistance+cmd.radii.x) + cmd.dimensions.x, 2*(cmd.glowDistance+cmd.radii.x) + cmd.dimensions.y};
+            } break;
+            case DrawCmdGroupBegin:
+            case DrawCmdGroupEnd: {
+                ArrayPush(vk.tileIndices, i);
+                continue;
+            } break;
+            default: continue;
+        }
+
+        Vector2 cmdPos2 = Vector2Add(cmdPos, cmdDims);
+
+        u32 p0x = cmdPos.x/TILE_SIZE;
+        u32 p0y = cmdPos.y/TILE_SIZE;
+        u32 p1x = cmdPos2.x/TILE_SIZE;
+        u32 p1y = cmdPos2.y/TILE_SIZE;
+
+        for (u32 y = p0y; y <= p1y; ++y) {
+            for (u32 x = p0x; x <= p1x; ++x) {
+                TileEntry *entry = GetTileEntry(&tiles, x, y);
+                TileEntryAddCmdIndex(entry, i);
+            }
+        }
+    }
+
     for (usize y = 0; y < strideH; ++y) {
         for (usize x = 0; x < strideW; ++x) {
             Tile tile = {
@@ -1726,47 +1863,17 @@ void CreateTiles() {
                 .count = 0,
             };
 
-            Vector2 tilePos = {x*TILE_SIZE, y*TILE_SIZE};
-            Vector2 tileDims = {TILE_SIZE, TILE_SIZE};
+            TileEntry *entry = FindTileEntry(&tiles, x, y);
 
-            for (usize i = 0; i < vk.drawCmdList.cmdCount; ++i) {
-                DrawCmd cmd = vk.drawCmdList.commands[i];
+            if (entry) {
+                TileEntryIndexBucket *current = entry->first;
 
-                Vector2 cmdPos = {0};
-                Vector2 cmdDims = {0};
+                while (current) {
+                    for (usize i = 0; i < current->count; ++i) {
+                        ArrayPush(vk.tileIndices, current->indices[i]);
+                    }
 
-                switch (cmd.type) {
-                    case DrawCmdCircle: {
-                        cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.radii.x+cmd.glowDistance, cmd.radii.x+cmd.glowDistance});
-                        cmdDims = (Vector2){2*(cmd.radii.x+cmd.glowDistance), 2*(cmd.radii.x+cmd.glowDistance)};
-                    } break;
-                    case DrawCmdLine: {
-                        Vector2 p1 = {Min(cmd.positions[0].x, cmd.positions[1].x), Min(cmd.positions[0].y, cmd.positions[1].y)};
-                        Vector2 p2 = {Max(cmd.positions[0].x, cmd.positions[1].x), Max(cmd.positions[0].y, cmd.positions[1].y)};
-
-                        cmdPos = Vector2Sub(p1, (Vector2){cmd.radii.x+cmd.glowDistance, cmd.radii.x+cmd.glowDistance});
-                        cmdDims = Vector2Add(Vector2Abs(Vector2Sub(p2, p1)), (Vector2){2*(cmd.radii.x+cmd.glowDistance), 2*(cmd.radii.x+cmd.glowDistance)});
-                    } break;
-                    case DrawCmdRect:
-                    case DrawCmdRectWithTexture:
-                    case DrawCmdRectWithFont: {
-                        cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.glowDistance, cmd.glowDistance});
-                        cmdDims = (Vector2){2*cmd.glowDistance + cmd.dimensions.x, 2*cmd.glowDistance + cmd.dimensions.y};
-                    } break;
-                    case DrawCmdRectLoop: {
-                        cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.glowDistance+cmd.radii.x, cmd.glowDistance+cmd.radii.x});
-                        cmdDims = (Vector2){2*(cmd.glowDistance+cmd.radii.x) + cmd.dimensions.x, 2*(cmd.glowDistance+cmd.radii.x) + cmd.dimensions.y};
-                    } break;
-                    case DrawCmdGroupBegin:
-                    case DrawCmdGroupEnd: {
-                        ArrayPush(vk.tileIndices, i);
-                        continue;
-                    } break;
-                    default: continue;
-                }
-
-                if (RectRectCollision(tilePos, tileDims, cmdPos, cmdDims)) {
-                    ArrayPush(vk.tileIndices, i);
+                    current = current->next;
                 }
             }
 
@@ -1775,6 +1882,8 @@ void CreateTiles() {
             ArrayPush(vk.tiles, tile);
         }
     }
+
+    ArenaReset(&vk.tileArena);
 }
 
 void UpdateDrawCmdList() {
