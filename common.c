@@ -8,6 +8,14 @@ Vector2 Vector2Sub(Vector2 a, Vector2 b) {
     return (Vector2){a.x-b.x, a.y-b.y};
 }
 
+Vector2 Vector2Abs(Vector2 a) {
+    return (Vector2){Abs(a.x), Abs(a.y)};
+}
+
+Vector2 Vector2Sign(Vector2 a) {
+    return (Vector2){Sign(a.x), Sign(a.y)};
+}
+
 Vector2 Vector2Add(Vector2 a, Vector2 b) {
     return (Vector2){a.x+b.x, a.y+b.y};
 }
@@ -180,4 +188,8 @@ b32 IsPointInRect(Vector2 point, Vector2 pos, Vector2 dims) {
 
 b32 IsPointInCircle(Vector2 point, Vector2 pos, f32 radius) {
     return Vector2Mag(Vector2Sub(point, pos)) < radius;
+}
+
+b32 RectRectCollision(Vector2 pos0, Vector2 dims0, Vector2 pos1, Vector2 dims1) {
+    return pos0.x < pos1.x+dims1.x && pos0.x+dims0.x > pos1.x && pos0.y < pos1.y+dims1.y && pos0.y+dims0.y > pos1.y;
 }

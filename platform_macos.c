@@ -1008,6 +1008,7 @@ static KeyboardKey OSX_ConvertKeyCode(u16 keycode) {
         case kVK_RightArrow: return KeyRight;
         case kVK_UpArrow: return KeyUp;
         case kVK_DownArrow: return KeyDown;
+        case kVK_Return: return KeyEnter;
         default: return KeyUnknown;
     }
 }
@@ -1068,6 +1069,7 @@ OSX_HandleEvents(id window, id event)
 
             if (!zstr) event->codepoint = 0;
             else event->codepoint = zstr[0];
+            if (key == KeyEnter) event->codepoint = '\n';
             event->key = key;
             event->pressed = true;
             event->valid = true;
@@ -1086,6 +1088,7 @@ OSX_HandleEvents(id window, id event)
 
             if (!zstr) event->codepoint = 0;
             else event->codepoint = zstr[0];
+            if (key == KeyEnter) event->codepoint = '\n';
             event->key = key;
             event->pressed = false;
             event->valid = true;

@@ -19,11 +19,25 @@
 #include "renderer_defines.h"
 
 #define INFLIGHT_FRAME_COUNT 2
-#define MAX_COMMAND_COUNT 256
+#define MAX_COMMAND_COUNT 1024
+#define TILE_SIZE 32
+#define INITIAL_TILE_CAP 20
 
 const char *validationLayers[] = {
     "VK_LAYER_KHRONOS_validation",
 };
+
+typedef struct TileMetadata {
+    Vector2 resolution;
+    Vector2 tileDims;
+    u32 tileStride;
+} TileMetadata;
+
+typedef struct Tile { 
+    u32 base;
+    u32 count;
+} Tile;
+ArrayDef(Tile);
 
 typedef struct {
     u32 type;
@@ -96,6 +110,7 @@ ArrayDef(VkBuffer);
 ArrayDef(VkDeviceMemory);
 ArrayDefName(void*, voidp);
 ArrayDef(VkDescriptorSet);
+ArrayDef(u32);
 
 typedef struct {
     Vector2 pos;
@@ -180,6 +195,28 @@ struct {
     VkDeviceMemory fontImageMemory;
     VkImageView fontImageView;
     VkSampler fontSampler;
+
+    // Tile renderer
+
+    Array(Tile) tiles;
+    usize gpuTilesCount;
+
+    VkBuffer tileBuffers[INFLIGHT_FRAME_COUNT];
+    VkDeviceMemory tileBuffersMemory[INFLIGHT_FRAME_COUNT];
+    void *tileBuffersMapped[INFLIGHT_FRAME_COUNT];
+
+    Array(u32) tileIndices;
+    usize gpuTileIndicesCount;
+
+    VkBuffer tileIndexBuffers[INFLIGHT_FRAME_COUNT];
+    VkDeviceMemory tileIndexBuffersMemory[INFLIGHT_FRAME_COUNT];
+    void *tileIndexBuffersMapped[INFLIGHT_FRAME_COUNT];
+
+    TileMetadata tileMetadata;
+
+    VkBuffer tileMetadataBuffers[INFLIGHT_FRAME_COUNT];
+    VkDeviceMemory tileMetadataBuffersMemory[INFLIGHT_FRAME_COUNT];
+    void *tileMetadataBuffersMapped[INFLIGHT_FRAME_COUNT];
 } vk = {0};
 
 b32 CheckValidationLayerSupport() {
@@ -612,6 +649,30 @@ void CreateDescriptorSetLayout() {
             .pImmutableSamplers = NULL,
         };
 
+        VkDescriptorSetLayoutBinding tileListBinding = {
+            .binding = 4,
+            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            .descriptorCount = 1,
+            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+            .pImmutableSamplers = NULL,
+        };
+
+        VkDescriptorSetLayoutBinding tileIndexListBinding = {
+            .binding = 5,
+            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            .descriptorCount = 1,
+            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+            .pImmutableSamplers = NULL,
+        };
+
+        VkDescriptorSetLayoutBinding tileMetadataBinding = {
+            .binding = 3,
+            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            .descriptorCount = 1,
+            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+            .pImmutableSamplers = NULL,
+        };
+
         VkDescriptorSetLayoutBinding fontSamplerBinding = {
             .binding = 2,
             .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -620,7 +681,7 @@ void CreateDescriptorSetLayout() {
             .pImmutableSamplers = NULL,
         };
 
-        VkDescriptorSetLayoutBinding bindings[] = { uboBinding, drawCmdListBinding, fontSamplerBinding };
+        VkDescriptorSetLayoutBinding bindings[] = { uboBinding, drawCmdListBinding, tileListBinding, tileIndexListBinding, tileMetadataBinding, fontSamplerBinding };
 
         VkDescriptorSetLayoutCreateInfo layoutInfo = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
@@ -1089,6 +1150,26 @@ void CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyF
     vkBindBufferMemory(vk.device, *buffer, *memory, 0);
 }
 
+void ReallocBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer *buffer, VkDeviceMemory *memory) {
+    vkFreeMemory(vk.device, *memory, NULL);
+
+    VkMemoryRequirements memRequirements;
+    vkGetBufferMemoryRequirements(vk.device, *buffer, &memRequirements);
+
+    VkMemoryAllocateInfo allocInfo = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .allocationSize = memRequirements.size,
+        .memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, properties),
+    };
+
+    if (vkAllocateMemory(vk.device, &allocInfo, NULL, memory) != VK_SUCCESS) {
+        printf("Failed to allocate buffer memory!\n");
+        DebugBreak();
+    }
+
+    vkBindBufferMemory(vk.device, *buffer, *memory, 0);
+}
+
 VkCommandBuffer BeginSingleTimeCommands() {
     VkCommandBufferAllocateInfo allocInfo = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -1200,6 +1281,42 @@ void CreateUniformBuffers() {
         CreateBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.drawCmdBuffers.data[i], &vk.drawCmdBuffersMemory.data[i]);
         vkMapMemory(vk.device, vk.drawCmdBuffersMemory.data[i], 0, bufferSize, 0, &vk.drawCmdBuffersMapped.data[i]);
     }
+
+    // Some reasonable defaults for the tile buffers, they may change(grow) during runtime
+
+    u32 width, height;
+    GetFramebufferSize(&width, &height);
+
+    usize strideW = (usize)Ceil((f32)width/(f32)TILE_SIZE);
+    usize strideH = (usize)Ceil((f32)height/(f32)TILE_SIZE);
+
+    ArraySetLength(vk.tiles, strideH*strideW);
+    vk.tiles.length = 0;
+    vk.gpuTilesCount = strideH*strideW;
+    
+    ArraySetLength(vk.tileIndices, vk.gpuTilesCount*INITIAL_TILE_CAP);
+    vk.tileIndices.length = 0;
+    vk.gpuTileIndicesCount = vk.gpuTilesCount*INITIAL_TILE_CAP;
+
+    printf("%lu %lu\n", vk.gpuTilesCount, vk.gpuTileIndicesCount);
+
+    bufferSize = sizeof(Tile) * vk.gpuTilesCount;
+    for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+        CreateBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.tileBuffers[i], &vk.tileBuffersMemory[i]);
+        vkMapMemory(vk.device, vk.tileBuffersMemory[i], 0, bufferSize, 0, &vk.tileBuffersMapped[i]);
+    }
+
+    bufferSize = sizeof(u32) * vk.gpuTileIndicesCount;
+    for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+        CreateBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.tileIndexBuffers[i], &vk.tileIndexBuffersMemory[i]);
+        vkMapMemory(vk.device, vk.tileIndexBuffersMemory[i], 0, bufferSize, 0, &vk.tileIndexBuffersMapped[i]);
+    }
+
+    bufferSize = sizeof(TileMetadata);
+    for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+        CreateBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.tileMetadataBuffers[i], &vk.tileMetadataBuffersMemory[i]);
+        vkMapMemory(vk.device, vk.tileMetadataBuffersMemory[i], 0, bufferSize, 0, &vk.tileMetadataBuffersMapped[i]);
+    }
 }
 
 void CreateDescriptorPool() {
@@ -1213,18 +1330,23 @@ void CreateDescriptorPool() {
         .descriptorCount = (u32)INFLIGHT_FRAME_COUNT,
     };
 
+    VkDescriptorPoolSize tilePoolSize = {
+        .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT * 3,
+    };
+
     VkDescriptorPoolSize fontSamplerSize = {
         .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
         .descriptorCount = (u32)INFLIGHT_FRAME_COUNT,
     };
 
-    VkDescriptorPoolSize poolSizes[] = {poolSize, drawCmdPoolSize, fontSamplerSize };
+    VkDescriptorPoolSize poolSizes[] = {poolSize, drawCmdPoolSize, tilePoolSize, fontSamplerSize };
 
     VkDescriptorPoolCreateInfo poolInfo = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
         .poolSizeCount = ArrayCount(poolSizes),
         .pPoolSizes = poolSizes,
-        .maxSets = (u32)INFLIGHT_FRAME_COUNT * 2,
+        .maxSets = (u32)INFLIGHT_FRAME_COUNT,
     };
 
     if (vkCreateDescriptorPool(vk.device, &poolInfo, NULL, &vk.descriptorPool) != VK_SUCCESS) {
@@ -1263,6 +1385,25 @@ void CreateDescriptorSets() {
                 .range = sizeof(vk.drawCmdList),
             };
 
+            VkDescriptorBufferInfo tileBufferInfo = {
+                .buffer = vk.tileBuffers[i],
+                .offset = 0,
+                .range = sizeof(Tile)*vk.gpuTilesCount,
+            };
+
+            VkDescriptorBufferInfo tileIndexBufferInfo = {
+                .buffer = vk.tileIndexBuffers[i],
+                .offset = 0,
+                .range = sizeof(u32)*vk.gpuTileIndicesCount,
+            };
+
+
+            VkDescriptorBufferInfo tileMetadataBufferInfo = {
+                .buffer = vk.tileMetadataBuffers[i],
+                .offset = 0,
+                .range = sizeof(TileMetadata),
+            };
+
             VkDescriptorImageInfo fontInfo = {
                 .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                 .imageView = vk.fontImageView,
@@ -1289,6 +1430,39 @@ void CreateDescriptorSets() {
                     .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                     .descriptorCount = 1,
                     .pBufferInfo = &drawCmdListBufferInfo,
+                    .pImageInfo = NULL,
+                    .pTexelBufferView = NULL,
+                },
+                {
+                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .dstSet = vk.descriptorSets.data[i],
+                    .dstBinding = 4,
+                    .dstArrayElement = 0,
+                    .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                    .descriptorCount = 1,
+                    .pBufferInfo = &tileBufferInfo,
+                    .pImageInfo = NULL,
+                    .pTexelBufferView = NULL,
+                },
+                {
+                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .dstSet = vk.descriptorSets.data[i],
+                    .dstBinding = 5,
+                    .dstArrayElement = 0,
+                    .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                    .descriptorCount = 1,
+                    .pBufferInfo = &tileIndexBufferInfo,
+                    .pImageInfo = NULL,
+                    .pTexelBufferView = NULL,
+                },
+                {
+                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .dstSet = vk.descriptorSets.data[i],
+                    .dstBinding = 3,
+                    .dstArrayElement = 0,
+                    .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                    .descriptorCount = 1,
+                    .pBufferInfo = &tileMetadataBufferInfo,
                     .pImageInfo = NULL,
                     .pTexelBufferView = NULL,
                 },
@@ -1514,15 +1688,118 @@ void UpdateUniformBuffer() {
     MemoryCopy(&resolution, vk.uniformBuffersMapped.data[vk.currentFrame], sizeof(resolution));
 }
 
+void CreateTiles() {
+    vk.tiles.length = 0;
+    vk.tileIndices.length = 0;
+
+    u32 width, height;
+    GetFramebufferSize(&width, &height);
+
+    usize strideW = (usize)Ceil((f32)width/(f32)TILE_SIZE);
+    usize strideH = (usize)Ceil((f32)height/(f32)TILE_SIZE);
+
+    vk.tileMetadata.resolution = (Vector2){width, height};
+    vk.tileMetadata.tileDims = (Vector2){TILE_SIZE, TILE_SIZE};
+    vk.tileMetadata.tileStride = strideW;
+
+    for (usize y = 0; y < strideH; ++y) {
+        for (usize x = 0; x < strideW; ++x) {
+            Tile tile = {
+                .base = vk.tileIndices.length,
+                .count = 0,
+            };
+
+            Vector2 tilePos = {x*TILE_SIZE, y*TILE_SIZE};
+            Vector2 tileDims = {TILE_SIZE, TILE_SIZE};
+
+            for (usize i = 0; i < vk.drawCmdList.cmdCount; ++i) {
+                DrawCmd cmd = vk.drawCmdList.commands[i];
+
+                Vector2 cmdPos = {0};
+                Vector2 cmdDims = {0};
+
+                switch (cmd.type) {
+                    case DrawCmdCircle: {
+                        cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.radii.x+cmd.glowDistance, cmd.radii.x+cmd.glowDistance});
+                        cmdDims = (Vector2){2*(cmd.radii.x+cmd.glowDistance), 2*(cmd.radii.x+cmd.glowDistance)};
+                    } break;
+                    case DrawCmdLine: {
+                        Vector2 p1 = {Min(cmd.positions[0].x, cmd.positions[1].x), Min(cmd.positions[0].y, cmd.positions[1].y)};
+                        Vector2 p2 = {Max(cmd.positions[0].x, cmd.positions[1].x), Max(cmd.positions[0].y, cmd.positions[1].y)};
+
+                        cmdPos = Vector2Sub(p1, (Vector2){cmd.radii.x+cmd.glowDistance, cmd.radii.x+cmd.glowDistance});
+                        cmdDims = Vector2Add(Vector2Abs(Vector2Sub(p2, p1)), (Vector2){2*(cmd.radii.x+cmd.glowDistance), 2*(cmd.radii.x+cmd.glowDistance)});
+                    } break;
+                    case DrawCmdRect:
+                    case DrawCmdRectWithTexture:
+                    case DrawCmdRectWithFont: {
+                        cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.glowDistance, cmd.glowDistance});
+                        cmdDims = (Vector2){2*cmd.glowDistance + cmd.dimensions.x, 2*cmd.glowDistance + cmd.dimensions.y};
+                    } break;
+                    case DrawCmdRectLoop: {
+                        cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.glowDistance+cmd.radii.x, cmd.glowDistance+cmd.radii.x});
+                        cmdDims = (Vector2){2*(cmd.glowDistance+cmd.radii.x) + cmd.dimensions.x, 2*(cmd.glowDistance+cmd.radii.x) + cmd.dimensions.y};
+                    } break;
+                    case DrawCmdGroupBegin:
+                    case DrawCmdGroupEnd: {
+                        ArrayPush(vk.tileIndices, i);
+                        continue;
+                    } break;
+                    default: continue;
+                }
+
+                if (RectRectCollision(tilePos, tileDims, cmdPos, cmdDims)) {
+                    ArrayPush(vk.tileIndices, i);
+                }
+            }
+
+            tile.count = vk.tileIndices.length - tile.base;
+
+            ArrayPush(vk.tiles, tile);
+        }
+    }
+}
+
 void UpdateDrawCmdList() {
-//    printf("===\n");
-//    for (usize i = 0; i < vk.drawCmdList.cmdCount; ++i) {
-//        printf("%d\n", vk.drawCmdList.commands[i].type);
-//    }
+    CreateTiles();
 
     MemoryCopy(&vk.drawCmdList, vk.drawCmdBuffersMapped.data[vk.currentFrame], sizeof(vk.drawCmdList));
 
     vk.drawCmdList.cmdCount = 0;
+}
+
+void UpdateTiles() {
+    if (vk.tiles.length > vk.gpuTilesCount || vk.tileIndices.length > vk.gpuTileIndicesCount) {
+        vkDeviceWaitIdle(vk.device);
+
+        if (vk.tiles.length > vk.gpuTilesCount) {
+            vk.gpuTilesCount = vk.tiles.capacity;
+            VkDeviceSize bufferSize = sizeof(Tile) * vk.gpuTilesCount;
+            for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+                vkUnmapMemory(vk.device, vk.tileBuffersMemory[i]);
+
+                ReallocBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.tileBuffers[i], &vk.tileBuffersMemory[i]);
+
+                vkMapMemory(vk.device, vk.tileBuffersMemory[i], 0, bufferSize, 0, &vk.tileBuffersMapped[i]);
+            }
+        }
+
+        if (vk.tileIndices.length > vk.gpuTileIndicesCount) {
+            vk.gpuTileIndicesCount = vk.tileIndices.capacity;
+            VkDeviceSize bufferSize = sizeof(u32) * vk.gpuTileIndicesCount;
+            for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+                vkUnmapMemory(vk.device, vk.tileIndexBuffersMemory[i]);
+
+                ReallocBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.tileIndexBuffers[i], &vk.tileIndexBuffersMemory[i]);
+
+                vkMapMemory(vk.device, vk.tileIndexBuffersMemory[i], 0, bufferSize, 0, &vk.tileIndexBuffersMapped[i]);
+            }
+        }
+    }
+
+    MemoryCopy(vk.tiles.data, vk.tileBuffersMapped[vk.currentFrame], sizeof(Tile)*vk.tiles.length);
+    MemoryCopy(vk.tileIndices.data, vk.tileIndexBuffersMapped[vk.currentFrame], sizeof(u32)*vk.tileIndices.length);
+    MemoryCopy(&vk.tileMetadata, vk.tileMetadataBuffersMapped[vk.currentFrame], sizeof(vk.tileMetadata));
 }
 
 void RendererSubmitFrame() {
@@ -1546,6 +1823,7 @@ void RendererSubmitFrame() {
 
     UpdateUniformBuffer();
     UpdateDrawCmdList();
+    UpdateTiles();
 
     VkSemaphore waitSemaphores[] = {vk.imageAvailableSemaphores.data[vk.currentFrame]};
     VkSemaphore signalSemaphores[] = {vk.renderFinishedSemaphores.data[vk.currentFrame]};
@@ -1763,35 +2041,121 @@ Vector2 DrawCodepoint(Vector2 pos, f32 height, s32 codepoint, Vector4 color) {
     return pos;
 }
 
-Vector2 MeasureCString(const char *cstr) {
-    return MeasureString((String){.data = (u8*)cstr, .length = CStringLength(cstr)});
+Vector2 MeasureCString(const char *cstr, f32 height) {
+    return MeasureString((String){.data = (u8*)cstr, .length = CStringLength(cstr)}, height);
 }
 
-Vector2 MeasureString(String str) {
+Vector2 MeasureStringEx(String str, f32 height, f32 lineSpace, f32 maxWidth) {
     Vector2 pos = {0};
-    float maxHeight = 0;
+    f32 maxX = 0;
+    f32 maxHeight = 0;
+    usize lineNo = 0;
     for (usize i = 0; i < str.length; ++i) {
+        if (str.data[i] == '\n') {
+            ++lineNo;
+            pos.y += height + lineSpace;
+            pos.x = 0;
+        }
+
+        f32 glyphHeight = 0;
+
+        if (!(str.data[i] < 32 || str.data[i] > 32+96)) {
+            stbtt_aligned_quad q;
+            stbtt_GetBakedQuad(vk.charData, 512,512, str.data[i]-32, &pos.x,&pos.y,&q,1);
+            glyphHeight = q.y1-q.y0;
+        }
+
+        float h = glyphHeight + lineNo*(height+lineSpace);
+        maxHeight = Max(maxHeight, h);
+        maxX = Max(maxX, pos.x);
+    }
+    return (Vector2){pos.x, maxHeight};
+}
+
+Vector2 MeasureString(String str, f32 height) {
+    return MeasureStringEx(str, height, 0.3*height, -1);
+}
+
+Vector2 GetCharOffsetEx(String str, f32 height, f32 lineSpace, f32 maxWidth, usize idx) {
+    Vector2 pos = {0};
+    usize lineNo = 0;
+    for (usize i = 0; i < Min(str.length, idx); ++i) {
+        if (str.data[i] == '\n') {
+            ++lineNo;
+            pos.y += height + lineSpace;
+            pos.x = 0;
+        }
+
         if (str.data[i] < 32 || str.data[i] > 32+96) {
             continue;
         }
+
         stbtt_aligned_quad q;
         stbtt_GetBakedQuad(vk.charData, 512,512, str.data[i]-32, &pos.x,&pos.y,&q,1);
-
-        float height = q.y1-q.y0;
-        maxHeight = Max(maxHeight, height);
     }
+    return pos;
+}
 
-    return (Vector2){pos.x, maxHeight};
+Vector2 GetCharOffset(String str, f32 height, usize idx) {
+    return GetCharOffsetEx(str, height, 0.3*height, -1, idx);
+}
+
+usize GetIndexAtOffsetEx(String str, f32 height, f32 lineSpace, f32 maxWidth, Vector2 offset) {
+    Vector2 pos = {0};
+    usize lineNo = 0;
+    f32 baseline = MeasureString(S("H"), height).y; // TODO: should be get baseline
+    b32 lineOk = false;
+    usize lineNoOk = 0;
+    for (usize i = 0; i < str.length; ++i) {
+        if (str.data[i] == '\n') {
+            ++lineNo;
+            pos.y += height + lineSpace;
+            pos.x = 0;
+        }
+
+        f32 glyphWidth = 0;
+
+        if (!(str.data[i] < 32 || str.data[i] > 32+96)) {
+            stbtt_aligned_quad q;
+            f32 start = pos.x;
+            stbtt_GetBakedQuad(vk.charData, 512,512, str.data[i]-32, &pos.x,&pos.y,&q,1);
+            glyphWidth = pos.x - start;
+        }
+
+        glyphWidth *= 0.5;
+
+        if (lineOk && lineNo != lineNoOk) return i;
+        if (pos.y + baseline > offset.y) {
+            lineOk = true;
+            lineNoOk = lineNo;
+        }
+        if (lineOk && pos.x - glyphWidth > offset.x) return i;
+    }
+    return str.length;
+}
+
+usize GetIndexAtOffset(String str, f32 heigth, Vector2 offset) {
+    return GetIndexAtOffsetEx(str, heigth, 0.3*heigth, -1, offset);
 }
 
 void DrawCString(Vector2 pos, f32 size, const char *cstr, Vector4 color) {
     DrawString(pos, size, (String){.data = (u8*)cstr, .length=CStringLength(cstr)}, color);
 }
 
-void DrawString(Vector2 pos, f32 size, String str, Vector4 color) {
+void DrawStringEx(Vector2 pos, f32 size, f32 lineSpace, f32 maxWidth, String str, Vector4 color) {
+    Vector2 p = pos;
     for (usize i = 0; i < str.length; ++i) {
-        pos = DrawCodepoint(pos, size, str.data[i], color);
+        if (str.data[i] == '\n') {
+            p.x = pos.x;
+            p.y += size+lineSpace;
+            continue;
+        }
+        p = DrawCodepoint(p, size, str.data[i], color);
     }
+}
+
+void DrawString(Vector2 pos, f32 size, String str, Vector4 color) {
+    DrawStringEx(pos, size, 0.3*size, -1, str, color);
 }
 
 void GroupBegin(void) {

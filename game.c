@@ -19,7 +19,7 @@ f32 fps = 0;
 
 void GameUpdateAndRender(FrameInfo *info) {
     if (info->deltaTime) fps = (fps + 1/info->deltaTime)/2;
-//    printf("FPS: %f\n", fps);
+   printf("FPS: %f\n", fps);
 
     Vector2 dims = info->resolution;
     dims.x /= 2;
@@ -38,7 +38,7 @@ void GameUpdateAndRender(FrameInfo *info) {
 
     UIPushParent(UIContainerGrow(S("container"), UIFlagsLayoutH | UIFlagsAlignCenter));
 
-    UITextEx(S("testMessage"), S("Hello"));
+    UITextEx(S("testMessage"), S("Hel\nlo"));
     UITextEx(S("testMessage2"), S("Bye"));
     UITextEx(S("testMessage3"), S("Byae"));
     UITextEx(S("testMessage4"), S("Byasde"));
@@ -60,6 +60,8 @@ void GameUpdateAndRender(FrameInfo *info) {
 
     String tinput = UITextField(S("textInput"));
 
+    UITextEx(S("textInputResult"), tinput);
+
     UIPushParent(UIContainerGrow(S("container2"), UIFlagsLayoutH | UIFlagsAlignCenter));
 
     Vector2 value = UI2DPicker(S("picker"), 200, ColorFromHex(0xff0000ff), ColorFromHex(0x00ff00ff), ColorFromHex(0x0000ffff),
@@ -68,7 +70,8 @@ void GameUpdateAndRender(FrameInfo *info) {
     Vector4 color = Vector42DLerp(ColorFromHex(0xff0000ff), ColorFromHex(0x00ff00ff), ColorFromHex(0x0000ffff),
                                   ColorFromHex(0x000000ff), value);
 
-    DrawCircleEx(Vector2Sub(info->resolution, (Vector2){100, 100}), 50, color, color, 0);
+    // for (usize i = 0; i < 300; ++i)
+    //     DrawCircleEx(Vector2Sub(info->resolution, (Vector2){100, 100}), 50, color, color, 0);
 
     if (UICheckBox(S("checkbox"))) {
         UIText(S("Checkboxing"));

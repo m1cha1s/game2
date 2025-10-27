@@ -102,7 +102,7 @@ static void UISizeHorizontal(UINode *root) {
                 current->size[UIDimAxisX] = current->dims[UIDimAxisX].size;
             } break;
             case UIDimTextContent: {
-                current->size[UIDimAxisX] = MeasureString(current->text).x + 2*current->style.padding[UIDimAxisX];
+                current->size[UIDimAxisX] = MeasureString(current->text, current->style.fontSize).x + 2*current->style.padding[UIDimAxisX];
             } break;
             case UIDimChildrenSum: {
                 UISizeHorizontal(current);
@@ -192,7 +192,13 @@ static void UISizeVertical(UINode *root) {
                 current->size[UIDimAxisY] = current->dims[UIDimAxisY].size;
             } break;
             case UIDimTextContent: {
-                current->size[UIDimAxisY] = MeasureString(current->text).y + 2*current->style.padding[UIDimAxisY];
+                f32 lineGap = 0.3*current->style.fontSize;
+                f32 baseline = MeasureString(S("H"), current->style.fontSize).y;
+                usize lines = 1;
+                for (usize i = 0; i < current->text.length; ++i) {
+                    if (current->text.data[i] == '\n') lines++;
+                }
+                current->size[UIDimAxisY] = Max(lines*baseline+(lineGap*(lines-1)), current->dims[UIDimAxisY].minSize) + 2*current->style.padding[UIDimAxisY];
             } break;
             case UIDimChildrenSum: {
                 UISizeVertical(current);
@@ -334,7 +340,7 @@ void UISetStyle(UIStyle style) {
 }
 
 void UIDrawTextProc(UINode *node) {
-    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+MeasureString(node->text).y},
+    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+MeasureString(S("H"), node->style.fontSize).y},
                node->style.fontSize,
                node->text,
                node->style.textColor);
@@ -408,7 +414,7 @@ void UIDrawButtonProc(UINode *node) {
                            node->style.outlineColor,
                            node->glowStrength);
 
-    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+MeasureString(node->text).y},
+    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+MeasureString(node->text, node->style.fontSize).y},
                node->style.fontSize,
                node->text,
                node->style.textColor);
@@ -598,20 +604,19 @@ void UIDrawTextFieldProc(UINode *node) {
 
     GroupEnd();
 
-    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+MeasureString(node->text).y},
+    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+MeasureString(S("H"), node->style.fontSize).y},
                node->style.fontSize,
                node->text,
                node->style.textColor);
 
-    Vector2 p1 = pos;
+    Vector2 p1 = Vector2Add(pos, (Vector2){node->style.padding[UIDimAxisX], node->style.padding[UIDimAxisY]});
 
-    p1.x += MeasureString((String){node->text.data, Min(node->cursor, node->text.length)}).x + node->style.padding[UIDimAxisX];
-    p1.y += node->style.padding[UIDimAxisY];
+    p1 = Vector2Add(p1, node->value);
 
     Vector2 p2 = pos;
 
     p2.x = p1.x;
-    p2.y = p1.y+dims.y-2*node->style.padding[UIDimAxisY];
+    p2.y = p1.y + MeasureString(S("H"), node->style.fontSize).y;
 
     Vector4 cursorColor = {1,1,1,1};
 
@@ -624,7 +629,7 @@ String UITextField(String key) {
 
     node->dims[UIDimAxisX].kind = UIDimGrow;
     node->dims[UIDimAxisY].kind = UIDimTextContent;
-    node->dims[UIDimAxisY].minSize = node->style.fontSize + 2*node->style.padding[UIDimAxisY];
+    node->dims[UIDimAxisY].minSize = MeasureString(S("H"), node->style.fontSize).y;
 
     node->drawProc = UIDrawTextFieldProc;
 
@@ -641,11 +646,25 @@ String UITextField(String key) {
         currentState->inputCaptured = true;
         node->active = true;
 
+        Vector2 offset = Vector2Sub(GetMousePosition(), Vector2Add(pos, (Vector2){node->style.padding[UIDimAxisX], node->style.padding[UIDimAxisY]}));
+        offset.x = Max(offset.x, 0);
+        offset.y = Max(offset.y, 0);
+        node->cursor = GetIndexAtOffset(node->text, node->style.fontSize, offset);
+
         node->cursor = Clamp(node->cursor, 0, node->editableString.length); // TODO: Handle the cursor
     }
 
     if (node->active) {
         KeyEvent ev = {0};
+
+        if (hover && (pressed || down)) {
+            Vector2 offset = Vector2Sub(GetMousePosition(), Vector2Add(pos, (Vector2){node->style.padding[UIDimAxisX], node->style.padding[UIDimAxisY]}));
+            offset.x = Max(offset.x, 0);
+            offset.y = Max(offset.y, 0);
+            node->cursor = GetIndexAtOffset(node->text, node->style.fontSize, offset);
+            node->text = (String){.data = node->editableString.data, .length = node->editableString.length};
+            node->value = GetCharOffset(node->text, node->style.fontSize, node->cursor);
+        }
 
         if (!hover && pressed) {
             currentState->inputCaptured = false;
@@ -667,11 +686,13 @@ String UITextField(String key) {
                 if (node->cursor > 0) --node->cursor;
             } else if (ev.key == KeyRight && ev.pressed) {
                 ++node->cursor;
-            } else if (ev.codepoint >= 32 && ev.codepoint <= 32+96 && ev.pressed){
+            } else if (ev.pressed){
                 ArrayInsert(node->editableString, node->cursor, (u8)ev.codepoint);
                 ++node->cursor;
             }
             node->cursor = Clamp(node->cursor, 0, node->editableString.length);
+            node->text = (String){.data = node->editableString.data, .length = node->editableString.length};
+            node->value = GetCharOffset(node->text, node->style.fontSize, node->cursor);
         }
         // TODO: handle the keyboard/mouse input
     }

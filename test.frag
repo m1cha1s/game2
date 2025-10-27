@@ -24,6 +24,25 @@ struct DrawCmd {
     vec4 texCoords;
 };
 
+struct Tile { 
+    uint base;
+    uint count;
+};
+
+layout(std430, binding=3) readonly buffer TileMetadata {
+    vec2 resolution;
+    vec2 tileDims;
+    uint tileStride;
+};
+
+layout(std430, binding=4) readonly buffer TileList {
+    Tile tiles[];
+};
+
+layout(std430, binding=5) readonly buffer TileToCmdList {
+    uint cmdIndices[];
+};
+
 layout(std430, binding=1) readonly buffer DrawCmdList {
     uint commandCount;
     DrawCmd commands[];
@@ -94,10 +113,19 @@ void main() {
     bool inGroup = false;
     bool groupPixel = false;
 
+    vec2 tileCoords = ceil(uv/tileDims);
+    uint tileIdx = uint(tileCoords.x)-1+tileStride*(uint(tileCoords.y)-1);
+    Tile tile = tiles[tileIdx];
+
+    //outColor = vec4(float(tile.count)/10, 0, 0, 1);
+    //return;
+
 //    uint j = clamp(uint(uv.x/100), 0, commandCount);
 //    outColor = vec4(float(commands[j].type)/5, 0, 0, 1);
 
-    for (uint i = 0u; i < commandCount; i++) {
+    for (uint j = 0; j < tile.count; j++) {
+        uint i = cmdIndices[j+tile.base];
+
         float distance = 0;
         vec3 distGrad = vec3(0);
         vec2 gradient = vec2(0);

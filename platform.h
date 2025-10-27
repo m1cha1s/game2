@@ -31,7 +31,10 @@ Vector2 Vector2Add(Vector2 a, Vector2 b);
 Vector2 Vector2Sub(Vector2 a, Vector2 b);
 Vector2 Vector2Scale(Vector2 a, f32 scale);
 Vector2 Vector2Div(Vector2 a, Vector2 b);
+Vector2 Vector2Mul(Vector2 a, Vector2 b);
 f32 Vector2Mag(Vector2 a);
+Vector2 Vector2Abs(Vector2 a);
+Vector2 Vector2Sign(Vector2 a);
 
 typedef struct Vector4 {
     f32 x, y, z, w;
@@ -64,6 +67,10 @@ Vector4 Vector42DLerp(Vector4 a, Vector4 b, Vector4 c, Vector4 d, Vector2 t);
 #define Min(a,b) ((a) < (b) ? (a) : (b))
 #define Max(a,b) ((a) > (b) ? (a) : (b))
 #define Clamp(x, min, max) (Min((max), Max((x), (min))))
+#define Abs(x) ((x) < 0 ? -(x) : (x))
+#define Sign(x) ((x) < 0 ? -1 : 1)
+#define Frac(x) ((f64)(x)-((f64)(u64)(x)))
+#define Ceil(x) (Frac(x) > 0 ? (f64)((u64)(x)+1) : (x))
 #define ArrayCount(x) (sizeof(x)/sizeof(*(x)))
 #define MemorySet(p, s, v) memset((p), (v), (s))
 #define MemoryCopy(from, to, size) memmove((to), (from), (size))
@@ -182,6 +189,7 @@ typedef enum {
     KeyEscape,
     KeyBackspace,
     KeyDelete,
+    KeyEnter,
     KeyLeft,
     KeyRight,
     KeyUp,
@@ -214,6 +222,7 @@ extern void GameUpdateAndRender(FrameInfo *info);
 Vector4 ColorFromHex(u32 hex);
 b32 IsPointInRect(Vector2 point, Vector2 pos, Vector2 dims);
 b32 IsPointInCircle(Vector2 point, Vector2 pos, f32 radius);
+b32 RectRectCollision(Vector2 pos0, Vector2 dims0, Vector2 pos1, Vector2 dims1);
 
 void DebugBreak(void);
 
