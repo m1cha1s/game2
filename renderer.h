@@ -10,6 +10,10 @@ void RendererSubmitFrame();
 
 #include "renderer_defines.h"
 
+void SetTileMaskEn(b32 en);
+void SetTileMaskGain(f32 gain);
+void SetTileMaskOpacity(f32 opacity);
+
 void SetGlowColor(Vector4 color);
 void SetGlowDistance(f32 distance);
 

@@ -31,6 +31,9 @@ typedef struct TileMetadata {
     Vector2 resolution;
     Vector2 tileDims;
     u32 tileStride;
+    u32 tileMask;
+    f32 tileMaskGain;
+    f32 tileMaskOpacity;
 } TileMetadata;
 
 typedef struct Tile { 
@@ -1700,6 +1703,9 @@ void CreateTextureSampler() {
 void RendererBegin(void) {
     ArenaInit(&vk.tileArena, MB(1));
 
+    vk.tileMetadata.tileMaskGain = 5;
+    vk.tileMetadata.tileMaskOpacity = 0.5;
+
     CreateInstance();
     CreateSurface();
     PickPhysicalDevice();    
@@ -2338,3 +2344,14 @@ void GroupEnd(void) {
     AddDrawCmd(cmd);
 }
 
+void SetTileMaskEn(b32 en) {
+    vk.tileMetadata.tileMask = en;
+}
+
+void SetTileMaskGain(f32 gain) {
+    vk.tileMetadata.tileMaskGain = gain;
+}
+
+void SetTileMaskOpacity(f32 opacity) {
+    vk.tileMetadata.tileMaskOpacity = opacity;
+}
