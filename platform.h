@@ -186,6 +186,35 @@ typedef enum {
 
 typedef enum {
     KeyUnknown,
+
+    KeyA,
+    KeyB,
+    KeyC,
+    KeyD,
+    KeyE,
+    KeyF,
+    KeyG,
+    KeyH,
+    KeyI,
+    KeyJ,
+    KeyK,
+    KeyL,
+    KeyM,
+    KeyN,
+    KeyO,
+    KeyP,
+    KeyQ,
+    KeyR,
+    KeyS,
+    KeyT,
+    KeyU,
+    KeyV,
+    KeyW,
+    KeyX,
+    KeyY,
+    KeyZ,
+
+    KeySpace,
     KeyEscape,
     KeyBackspace,
     KeyDelete,
@@ -194,6 +223,7 @@ typedef enum {
     KeyRight,
     KeyUp,
     KeyDown,
+    KeyCount,
 } KeyboardKey;
 
 typedef struct KeyEvent KeyEvent;
@@ -236,6 +266,10 @@ void GetFramebufferSize(u32 *width, u32 *height);
 b32 DidFramebufferResize(void);
 
 KeyEvent GetKeyEvent();
+b32 IsKeyPressed(KeyboardKey key);
+b32 IsKeyReleased(KeyboardKey key);
+b32 IsKeyUp(KeyboardKey key);
+b32 IsKeyDown(KeyboardKey key);
 
 Slice(Gamepad) GetGamepads(void);
 Vector2 GetMousePosition(void);

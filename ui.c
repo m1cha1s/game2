@@ -340,7 +340,9 @@ void UISetStyle(UIStyle style) {
 }
 
 void UIDrawTextProc(UINode *node) {
-    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+MeasureString(S("H"), node->style.fontSize).y},
+    float fontOffset = node->style.fontSize-GetBaseline(node->style.fontSize);
+
+    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+fontOffset},
                node->style.fontSize,
                node->text,
                node->style.textColor);
@@ -414,7 +416,9 @@ void UIDrawButtonProc(UINode *node) {
                            node->style.outlineColor,
                            node->glowStrength);
 
-    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+MeasureString(node->text, node->style.fontSize).y},
+    float fontOffset = node->style.fontSize-GetBaseline(node->style.fontSize);
+
+    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+fontOffset},
                node->style.fontSize,
                node->text,
                node->style.textColor);
@@ -604,7 +608,9 @@ void UIDrawTextFieldProc(UINode *node) {
 
     GroupEnd();
 
-    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+MeasureString(S("H"), node->style.fontSize).y},
+    float fontOffset = node->style.fontSize-GetBaseline(node->style.fontSize);
+
+    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+fontOffset},
                node->style.fontSize,
                node->text,
                node->style.textColor);

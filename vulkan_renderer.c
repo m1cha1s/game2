@@ -22,6 +22,7 @@
 #define MAX_COMMAND_COUNT 1024
 #define TILE_SIZE 32
 #define INITIAL_TILE_CAP 20
+#define BAKED_FONT_HEIGHT 50
 
 const char *validationLayers[] = {
     "VK_LAYER_KHRONOS_validation",
@@ -216,6 +217,8 @@ struct {
     Vector4 glowColor;
     DrawCmdList drawCmdList;
 
+    Arena fontArena;
+    stbtt_fontinfo fontInfo;
     stbtt_bakedchar charData[96];
 
     VkImage fontImage;
@@ -1639,11 +1642,13 @@ void CopyBufferToImage(VkBuffer buffer, VkImage image, u32 width, u32 height) {
 
 void CreateTextureImage() {
     usize fontFileSize = 0;
-    u8 *fontFile = LoadFile(&scratchSpace, "JetBrainsMono-Regular.ttf", &fontFileSize);
+    u8 *fontFile = LoadFile(&vk.fontArena, "JetBrainsMono-Regular.ttf", &fontFileSize);
+
+    stbtt_InitFont(&vk.fontInfo, fontFile, stbtt_GetFontOffsetForIndex(fontFile, 0));
 
     u8 *bitmap = ArenaAlloc(&scratchSpace, 512*512);
 
-    stbtt_BakeFontBitmap(fontFile, 0, 50, bitmap, 512, 512, 32, 96, vk.charData);
+    stbtt_BakeFontBitmap(fontFile, 0, BAKED_FONT_HEIGHT, bitmap, 512, 512, 32, 96, vk.charData);
 
     VkDeviceSize bitmapSize = 512*512;
 
@@ -1702,6 +1707,7 @@ void CreateTextureSampler() {
 
 void RendererBegin(void) {
     ArenaInit(&vk.tileArena, MB(1));
+    ArenaInit(&vk.fontArena, MB(4));
 
     vk.tileMetadata.tileMaskGain = 5;
     vk.tileMetadata.tileMaskOpacity = 0.5;
@@ -2156,20 +2162,20 @@ void DrawRectangleOutlineEx(Vector2 pos, Vector2 dims, Vector4 roundness, f32 th
 
 void DrawRectangleOutlineGradientEx(Vector2 pos, Vector2 dims, Vector4 roundness, f32 thickness, Vector4 colorUL, Vector4 colorUR, Vector4 colorBL, Vector4 colorBR, f32 glowStrength) {
     DrawCmd cmd = {
-            .type = DrawCmdRectLoop,
-            .positions = {pos, {thickness}},
-            .dimensions = dims,
-            .radii = roundness,
-            .colors = {
-                colorUL,
-                colorUR,
-                colorBL,
-                colorBR,
-            },
-            .glowDistance = vk.glowDistance,
-            .glowColor = vk.glowColor,
-            .glowStrength = glowStrength,
-            .texCoords = {0, 0, 1, 1},
+        .type = DrawCmdRectLoop,
+        .positions = {pos, {thickness}},
+        .dimensions = dims,
+        .radii = roundness,
+        .colors = {
+            colorUL,
+            colorUR,
+            colorBL,
+            colorBR,
+        },
+        .glowDistance = vk.glowDistance,
+        .glowColor = vk.glowColor,
+        .glowStrength = glowStrength,
+        .texCoords = {0, 0, 1, 1},
     };
 
     AddDrawCmd(cmd);
@@ -2177,17 +2183,17 @@ void DrawRectangleOutlineGradientEx(Vector2 pos, Vector2 dims, Vector4 roundness
 
 void DrawLineEx(Vector2 p1, Vector2 p2, f32 width, Vector4 colorP1, Vector4 colorP2, f32 glowStrength) {
     DrawCmd cmd = {
-            .type = DrawCmdLine,
-            .positions = {
-                    p1,
-                    p2,
-            },
-            .dimensions = {width},
-            .colors = {colorP1, colorP2},
-            .glowDistance = vk.glowDistance,
-            .glowColor = vk.glowColor,
-            .glowStrength = glowStrength,
-            .texCoords = {0, 0, 1, 1},
+        .type = DrawCmdLine,
+        .positions = {
+                p1,
+                p2,
+        },
+        .dimensions = {width},
+        .colors = {colorP1, colorP2},
+        .glowDistance = vk.glowDistance,
+        .glowColor = vk.glowColor,
+        .glowStrength = glowStrength,
+        .texCoords = {0, 0, 1, 1},
     };
 
     AddDrawCmd(cmd);
@@ -2197,24 +2203,59 @@ Vector2 DrawCodepoint(Vector2 pos, f32 height, s32 codepoint, Vector4 color) {
     if (codepoint < 32 || codepoint > 32+96) {
         return (Vector2){0};
     }
-    stbtt_aligned_quad q;
-    stbtt_GetBakedQuad(vk.charData, 512,512, codepoint-32, &pos.x,&pos.y,&q,1);
 
-    if ((q.x1-q.x0 != 0) && (q.y1-q.y0 != 0)) {
+    f32 scale = height/BAKED_FONT_HEIGHT;
+
+    Vector2 p = {0};
+
+    stbtt_aligned_quad q;
+    stbtt_GetBakedQuad(vk.charData, 512,512, codepoint-32, &p.x,&p.y,&q,1);
+
+    // Vector2 advance = Vector2Sub(p, pos);
+    // pos = Vector2Add(pos, Vector2Scale(advance, scale));
+
+    f32 yoff = vk.charData[codepoint-32].yoff*scale;
+
+    f32 w = (q.x1-q.x0)*scale;
+    f32 h = (q.y1-q.y0)*scale;
+
+    f32 SF = stbtt_ScaleForPixelHeight(&vk.fontInfo, height);
+
+    int x0, x1, y0, y1;
+    stbtt_GetFontBoundingBox(&vk.fontInfo, &x0, &y0, &x1, &y1);
+
+    if ((w != 0) && (h != 0)) {
         DrawCmd cmd = {
-                .type = DrawCmdRectWithFont,
-                .positions = {
-                        {q.x0, q.y0},
-                },
-                .dimensions = {q.x1 - q.x0, q.y1 - q.y0},
-                .colors = {color, color, color, color},
-                .texCoords = {q.s0, q.t0, q.s1, q.t1},
+            .type = DrawCmdRectWithFont,
+            .positions = {
+                {pos.x, pos.y + q.y0*scale},
+            },
+            .dimensions = {w, h},
+            .colors = {color, color, color, color},
+            .texCoords = {q.s0, q.t0, q.s1, q.t1},
         };
+
+        Vector2 p = pos;
+        p.y += -(h+SF*y0);
+
+        /* DrawLineEx(p, (Vector2){p.x+w, p.y}, 1, (Vector4){1,1,1,1}, (Vector4){1,1,1,1}, 0); */
 
         AddDrawCmd(cmd);
     }
 
+    if (vk.charData[codepoint-32].xadvance == 0) pos.x += w;
+    else pos.x += vk.charData[codepoint-32].xadvance*scale;
+
     return pos;
+}
+
+float GetBaseline(float fontSize) {
+    int x0, y0, x1, y1;
+    stbtt_GetFontBoundingBox(&vk.fontInfo, &x0, &y0, &x1, &y1);
+
+    float SF = stbtt_ScaleForPixelHeight(&vk.fontInfo, fontSize);
+
+    return SF*-y0;
 }
 
 Vector2 MeasureCString(const char *cstr, f32 height) {
@@ -2226,6 +2267,9 @@ Vector2 MeasureStringEx(String str, f32 height, f32 lineSpace, f32 maxWidth) {
     f32 maxX = 0;
     f32 maxHeight = 0;
     usize lineNo = 0;
+
+    f32 scale = height/BAKED_FONT_HEIGHT;
+
     for (usize i = 0; i < str.length; ++i) {
         if (str.data[i] == '\n') {
             ++lineNo;
@@ -2234,18 +2278,29 @@ Vector2 MeasureStringEx(String str, f32 height, f32 lineSpace, f32 maxWidth) {
         }
 
         f32 glyphHeight = 0;
+        f32 glyphWidth = 0;
+        f32 yoff = 0;
 
         if (!(str.data[i] < 32 || str.data[i] > 32+96)) {
+            Vector2 p = {0};
+
             stbtt_aligned_quad q;
-            stbtt_GetBakedQuad(vk.charData, 512,512, str.data[i]-32, &pos.x,&pos.y,&q,1);
-            glyphHeight = q.y1-q.y0;
+            stbtt_GetBakedQuad(vk.charData, 512,512, str.data[i]-32, &p.x,&p.y,&q,1);
+
+            yoff = vk.charData[str.data[i]-32].yoff*scale;
+
+            glyphHeight = (q.y1-q.y0)*scale;// - yoff;
+            glyphWidth = (q.x1-q.x0)*scale;
+
+            if (vk.charData[str.data[i]-32].xadvance == 0) pos.x += glyphWidth;
+            else pos.x += vk.charData[str.data[i]-32].xadvance*scale;
         }
 
         float h = glyphHeight + lineNo*(height+lineSpace);
         maxHeight = Max(maxHeight, h);
         maxX = Max(maxX, pos.x);
     }
-    return (Vector2){pos.x, maxHeight};
+    return (Vector2){maxX, height+lineNo*(height+lineSpace)};
 }
 
 Vector2 MeasureString(String str, f32 height) {
@@ -2254,6 +2309,7 @@ Vector2 MeasureString(String str, f32 height) {
 
 Vector2 GetCharOffsetEx(String str, f32 height, f32 lineSpace, f32 maxWidth, usize idx) {
     Vector2 pos = {0};
+    f32 scale = height/BAKED_FONT_HEIGHT;
     usize lineNo = 0;
     for (usize i = 0; i < Min(str.length, idx); ++i) {
         if (str.data[i] == '\n') {
@@ -2266,8 +2322,18 @@ Vector2 GetCharOffsetEx(String str, f32 height, f32 lineSpace, f32 maxWidth, usi
             continue;
         }
 
+        Vector2 p = {0};
+
         stbtt_aligned_quad q;
-        stbtt_GetBakedQuad(vk.charData, 512,512, str.data[i]-32, &pos.x,&pos.y,&q,1);
+        stbtt_GetBakedQuad(vk.charData, 512,512, str.data[i]-32, &p.x,&p.y,&q,1);
+
+        f32 yoff = vk.charData[str.data[i]-32].yoff*scale;
+
+        f32 glyphHeight = (q.y1-q.y0)*scale;// - yoff;
+        f32 glyphWidth = (q.x1-q.x0)*scale;
+
+        if (vk.charData[str.data[i]-32].xadvance == 0) pos.x += glyphWidth;
+        else pos.x += vk.charData[str.data[i]-32].xadvance*scale;
     }
     return pos;
 }
@@ -2279,29 +2345,39 @@ Vector2 GetCharOffset(String str, f32 height, usize idx) {
 usize GetIndexAtOffsetEx(String str, f32 height, f32 lineSpace, f32 maxWidth, Vector2 offset) {
     Vector2 pos = {0};
     usize lineNo = 0;
-    f32 baseline = MeasureString(S("H"), height).y; // TODO: should be get baseline
     b32 lineOk = false;
     usize lineNoOk = 0;
+    
+    f32 scale = height/BAKED_FONT_HEIGHT;
+    
+    int x0, x1, y0, y1;
+    stbtt_GetFontBoundingBox(&vk.fontInfo, &x0, &y0, &x1, &y1);
+    f32 SF = stbtt_ScaleForPixelHeight(&vk.fontInfo, height);
+    
+    f32 baseline = SF*-y0;
+    
     for (usize i = 0; i < str.length; ++i) {
         if (str.data[i] == '\n') {
             ++lineNo;
-            pos.y += height + lineSpace;
+            // pos.y += height + lineSpace;
             pos.x = 0;
         }
 
         f32 glyphWidth = 0;
 
         if (!(str.data[i] < 32 || str.data[i] > 32+96)) {
-            stbtt_aligned_quad q;
-            f32 start = pos.x;
-            stbtt_GetBakedQuad(vk.charData, 512,512, str.data[i]-32, &pos.x,&pos.y,&q,1);
-            glyphWidth = pos.x - start;
+            // stbtt_aligned_quad q;
+            // f32 start = pos.x;
+            // stbtt_GetBakedQuad(vk.charData, 512,512, str.data[i]-32, &pos.x,&pos.y,&q,1);
+            glyphWidth = vk.charData[str.data[i]-32].xadvance*scale;
         }
+
+        printf("%f\n", glyphWidth);
 
         glyphWidth *= 0.5;
 
         if (lineOk && lineNo != lineNoOk) return i;
-        if (pos.y + baseline > offset.y) {
+        if (height+lineNo*(height+lineSpace) > offset.y) {
             lineOk = true;
             lineNoOk = lineNo;
         }

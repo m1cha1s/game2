@@ -1001,6 +1001,34 @@ OSX_PopPool(id pool)
 
 static KeyboardKey OSX_ConvertKeyCode(u16 keycode) {
     switch (keycode) {
+        case kVK_ANSI_A: return KeyA;
+        case kVK_ANSI_B: return KeyB;
+        case kVK_ANSI_C: return KeyC;
+        case kVK_ANSI_D: return KeyD;
+        case kVK_ANSI_E: return KeyE;
+        case kVK_ANSI_F: return KeyF;
+        case kVK_ANSI_G: return KeyG;
+        case kVK_ANSI_H: return KeyH;
+        case kVK_ANSI_I: return KeyI;
+        case kVK_ANSI_J: return KeyJ;
+        case kVK_ANSI_K: return KeyK;
+        case kVK_ANSI_L: return KeyL;
+        case kVK_ANSI_M: return KeyM;
+        case kVK_ANSI_N: return KeyN;
+        case kVK_ANSI_O: return KeyO;
+        case kVK_ANSI_P: return KeyP;
+        case kVK_ANSI_Q: return KeyQ;
+        case kVK_ANSI_R: return KeyR;
+        case kVK_ANSI_S: return KeyS;
+        case kVK_ANSI_T: return KeyT;
+        case kVK_ANSI_U: return KeyU;
+        case kVK_ANSI_V: return KeyV;
+        case kVK_ANSI_W: return KeyW;
+        case kVK_ANSI_X: return KeyX;
+        case kVK_ANSI_Y: return KeyY;
+        case kVK_ANSI_Z: return KeyZ;
+        case kVK_Space: return KeySpace;
+        
         case kVK_Escape: return KeyEscape;
         case kVK_Delete: return KeyBackspace;
         case kVK_ForwardDelete: return KeyDelete;
@@ -1015,6 +1043,13 @@ static KeyboardKey OSX_ConvertKeyCode(u16 keycode) {
 
 Arena eventArena = {0};
 KeyEvent *firstKeyEvent = NULL, *lastKeyEvent = NULL;
+
+typedef struct {
+    b32 changed;
+    b32 down;
+} KeyState;
+
+KeyState keyboardKeys[KeyCount] = {0};
 
 void
 OSX_HandleEvents(id window, id event)
@@ -1075,6 +1110,9 @@ OSX_HandleEvents(id window, id event)
             event->valid = true;
 
             DLLPushBack(firstKeyEvent, lastKeyEvent, event);
+
+            keyboardKeys[key].changed = true;
+            keyboardKeys[key].down = true;
         } break;
         case 11: { // Key up
             u16 keyCode = objc_msgSend_t(u16)(event, sel("keyCode"));
@@ -1094,6 +1132,9 @@ OSX_HandleEvents(id window, id event)
             event->valid = true;
 
             DLLPushBack(firstKeyEvent, lastKeyEvent, event);
+
+            keyboardKeys[key].changed = true;
+            keyboardKeys[key].down = false;
         } break;
         default: {
 exitWithPass:
@@ -1270,6 +1311,10 @@ int main(int argc, char **argv) {
             mouseButtons[i].changed = false;
         }
 
+        for (usize i = 0; i < ArrayCount(keyboardKeys); ++i) {
+            keyboardKeys[i].changed = false;
+        }
+
         ArenaReset(&eventArena);
         firstKeyEvent = NULL;
         lastKeyEvent = NULL;
@@ -1405,4 +1450,20 @@ KeyEvent GetKeyEvent() {
     DLLRemove(firstKeyEvent, lastKeyEvent, firstKeyEvent);
 
     return ev;
+}
+
+b32 IsKeyPressed(KeyboardKey key) {
+    return keyboardKeys[key].changed && keyboardKeys[key].down;
+}
+
+b32 IsKeyReleased(KeyboardKey key) {
+    return keyboardKeys[key].changed && !keyboardKeys[key].down;
+}
+
+b32 IsKeyUp(KeyboardKey key) {
+    return !keyboardKeys[key].down;
+}
+
+b32 IsKeyDown(KeyboardKey key) {
+    return keyboardKeys[key].down;
 }

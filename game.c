@@ -16,10 +16,11 @@ void GameInit(void) {
 }
 
 f32 fps = 0;
+f32 fontSize = 20;
 
 void GameUpdateAndRender(FrameInfo *info) {
     if (info->deltaTime) fps = (fps + 1/info->deltaTime)/2;
-   printf("FPS: %f\n", fps);
+    printf("FPS: %f\n", fps);
 
     Vector2 dims = info->resolution;
     dims.x /= 2;
@@ -27,7 +28,7 @@ void GameUpdateAndRender(FrameInfo *info) {
     UIBegin(&state, (Vector2){0, 0}, dims);
     UISetStyle((UIStyle){.padding = {20, 20},
                          .roundness = {10,10,10,10},
-                         .fontSize = 50,
+                         .fontSize = fontSize,
                          .childGap = {10, 20},
                          .outlineWidth = 4,
                          .backgroundColor=ColorFromHex(0xE06B80FF),
@@ -70,6 +71,8 @@ void GameUpdateAndRender(FrameInfo *info) {
     Vector4 color = Vector42DLerp(ColorFromHex(0xff0000ff), ColorFromHex(0x00ff00ff), ColorFromHex(0x0000ffff),
                                   ColorFromHex(0x000000ff), value);
 
+    fontSize = Lerp(10, 50, value.x);
+
     for (usize i = 0; i < 300; ++i)
         DrawCircleEx(Vector2Sub(info->resolution, (Vector2){100, 100}), 50, color, color, 0);
 
@@ -77,8 +80,10 @@ void GameUpdateAndRender(FrameInfo *info) {
         UIText(S("Checkboxing"));
     }
 
-    UIText(S("Tile Mask Enable:"));
-    SetTileMaskEn(UICheckBox(S("tileMask")));
+    // UIText(S("Tile Mask Enable:"));
+    // SetTileMaskEn(UICheckBox(S("tileMask")));
+    if (IsKeyPressed(KeyT)) SetTileMaskEn(true);
+    if (IsKeyPressed(KeyEscape)) SetTileMaskEn(false);
 
     UIPopParent();
 

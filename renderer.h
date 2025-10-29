@@ -38,5 +38,6 @@ usize GetIndexAtOffset(String str, f32 height, Vector2 offset);
 void DrawCString(Vector2 pos, f32 size, const char *cstr, Vector4 color);
 void DrawStringEx(Vector2 pos, f32 size, f32 lineSpace, f32 maxWidth, String str, Vector4 color);
 void DrawString(Vector2 pos, f32 size, String str, Vector4 color);
+float GetBaseline(float fontSize);
 
 #endif
