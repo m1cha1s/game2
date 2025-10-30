@@ -87,11 +87,7 @@ typedef struct {
     Vector4 texCoords;
 } DrawCmd;
 
-typedef struct DrawCmdList {
-    u32 cmdCount; // 4
-    u8 _padding[12]; // Since DrawCmd is 16 bytes aligned and cmdCount is 4 bytes, then sizeof(u32) * 3 = 12
-    DrawCmd commands[MAX_COMMAND_COUNT];
-} DrawCmdList;
+ArrayDef(DrawCmd);
 
 typedef struct {
     b32 graphicsFamilyAvailable;
@@ -209,13 +205,13 @@ struct {
 
     // The command list stuff
 
-    Array(VkBuffer) drawCmdBuffers;
-    Array(VkDeviceMemory) drawCmdBuffersMemory;
-    Array(voidp) drawCmdBuffersMapped;
-
+    usize gpuDrawCmdBufferCapacity;
+    VkBuffer drawCmdBuffers[INFLIGHT_FRAME_COUNT];
+    VkDeviceMemory drawCmdBuffersMemory[INFLIGHT_FRAME_COUNT];
+    void *drawCmdBuffersMapped[INFLIGHT_FRAME_COUNT];
     f32 glowDistance;
     Vector4 glowColor;
-    DrawCmdList drawCmdList;
+    Array(DrawCmd) drawCmdList;
 
     Arena fontArena;
     stbtt_fontinfo fontInfo;
@@ -1316,15 +1312,13 @@ void CreateUniformBuffers() {
         vkMapMemory(vk.device, vk.uniformBuffersMemory.data[i], 0, bufferSize, 0, &vk.uniformBuffersMapped.data[i]);
     }
 
-    bufferSize = sizeof(DrawCmdList);
+    vk.gpuDrawCmdBufferCapacity = MAX_COMMAND_COUNT;
 
-    ArraySetLength(vk.drawCmdBuffers, INFLIGHT_FRAME_COUNT);
-    ArraySetLength(vk.drawCmdBuffersMapped, INFLIGHT_FRAME_COUNT);
-    ArraySetLength(vk.drawCmdBuffersMemory, INFLIGHT_FRAME_COUNT);
+    bufferSize = sizeof(DrawCmd)*vk.gpuDrawCmdBufferCapacity;
 
     for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-        CreateBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.drawCmdBuffers.data[i], &vk.drawCmdBuffersMemory.data[i]);
-        vkMapMemory(vk.device, vk.drawCmdBuffersMemory.data[i], 0, bufferSize, 0, &vk.drawCmdBuffersMapped.data[i]);
+        CreateBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.drawCmdBuffers[i], &vk.drawCmdBuffersMemory[i]);
+        vkMapMemory(vk.device, vk.drawCmdBuffersMemory[i], 0, bufferSize, 0, &vk.drawCmdBuffersMapped[i]);
     }
 
     // Some reasonable defaults for the tile buffers, they may change(grow) during runtime
@@ -1408,9 +1402,9 @@ void UpdateDescriptorSets(u32 frame) {
     };
 
     VkDescriptorBufferInfo drawCmdListBufferInfo = {
-        .buffer = vk.drawCmdBuffers.data[frame],
+        .buffer = vk.drawCmdBuffers[frame],
         .offset = 0,
-        .range = sizeof(vk.drawCmdList),
+        .range = sizeof(DrawCmd)*vk.gpuDrawCmdBufferCapacity,
     };
 
     VkDescriptorBufferInfo tileBufferInfo = {
@@ -1837,8 +1831,8 @@ void CreateTiles() {
     Vector2 groupAreaP1 = {0};
     Vector2 groupAreaP2 = {0};
     
-    for (usize i = 0; i < vk.drawCmdList.cmdCount; ++i) {
-        DrawCmd cmd = vk.drawCmdList.commands[i];
+    for (usize i = 0; i < vk.drawCmdList.length; ++i) {
+        DrawCmd cmd = vk.drawCmdList.data[i];
 
         Vector2 cmdPos = {0};
         Vector2 cmdDims = {0};
@@ -1943,9 +1937,24 @@ void CreateTiles() {
 void UpdateDrawCmdList() {
     CreateTiles();
 
-    MemoryCopy(&vk.drawCmdList, vk.drawCmdBuffersMapped.data[vk.currentFrame], sizeof(vk.drawCmdList));
+    if (vk.drawCmdList.length > vk.gpuDrawCmdBufferCapacity) {
+        vkDeviceWaitIdle(vk.device);
 
-    vk.drawCmdList.cmdCount = 0;
+        vk.gpuDrawCmdBufferCapacity = vk.drawCmdList.capacity;
+        VkDeviceSize bufferSize = sizeof(DrawCmd) * vk.gpuDrawCmdBufferCapacity;
+
+        for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+            vkUnmapMemory(vk.device, vk.drawCmdBuffersMemory[i]);
+
+            ReallocBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.drawCmdBuffers[i], &vk.drawCmdBuffersMemory[i]);
+
+            vkMapMemory(vk.device, vk.drawCmdBuffersMemory[i], 0, bufferSize, 0, &vk.drawCmdBuffersMapped[i]);
+        }
+    }
+
+    MemoryCopy(vk.drawCmdList.data, vk.drawCmdBuffersMapped[vk.currentFrame], sizeof(DrawCmd)*vk.drawCmdList.length);
+
+    vk.drawCmdList.length = 0;
 }
 
 void UpdateTiles() {
@@ -2101,8 +2110,7 @@ void RendererEnd(void) {
 }
 
 static void AddDrawCmd(DrawCmd cmd) {
-    if (vk.drawCmdList.cmdCount >= MAX_COMMAND_COUNT) return;
-    vk.drawCmdList.commands[vk.drawCmdList.cmdCount++] = cmd;
+    ArrayPush(vk.drawCmdList, cmd);
 }
 
 void SetGlowColor(Vector4 color) {

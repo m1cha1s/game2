@@ -89,9 +89,6 @@ void GameUpdateAndRender(FrameInfo *info) {
     Vector4 color = Vector42DLerp(ColorFromHex(0xff0000ff), ColorFromHex(0x00ff00ff), ColorFromHex(0x0000ffff),
                                   ColorFromHex(0x000000ff), value);
 
-    for (usize i = 0; i < 300; ++i)
-        DrawCircleEx(Vector2Sub(info->resolution, (Vector2){100, 100}), 50, color, color, 0);
-
     if (UICheckBox(S("checkbox"))) {
         UIText(S("Checkboxing"));
     }

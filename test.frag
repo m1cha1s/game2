@@ -47,7 +47,6 @@ layout(std430, binding=5) readonly buffer TileToCmdList {
 };
 
 layout(std430, binding=1) readonly buffer DrawCmdList {
-    uint commandCount;
     DrawCmd commands[];
 };
 
