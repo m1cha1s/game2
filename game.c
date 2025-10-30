@@ -4,6 +4,8 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
+#include <stdarg.h>
 
 Vector2 pos = {0};
 
@@ -16,26 +18,44 @@ void GameInit(void) {
 }
 
 f32 fps = 0;
-f32 fontSize = 20;
+f32 fontSize = 30;
+
+String tsprintf(const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+
+    usize length = vsnprintf(NULL, 0, fmt, args);
+    va_end(args);
+
+    u8 *buffer = ArenaAlloc(&scratchSpace, length+1);
+
+    va_start(args, fmt);
+    length = vsnprintf((char*)buffer, length+1, fmt, args);
+    va_end(args);
+
+    return S(buffer);
+}
 
 void GameUpdateAndRender(FrameInfo *info) {
     if (info->deltaTime) fps = (fps + 1/info->deltaTime)/2;
-    printf("FPS: %f\n", fps);
 
     Vector2 dims = info->resolution;
-    dims.x /= 2;
+    /* dims.x /= 2; */
 
     UIBegin(&state, (Vector2){0, 0}, dims);
-    UISetStyle((UIStyle){.padding = {20, 20},
-                         .roundness = {10,10,10,10},
-                         .fontSize = fontSize,
+    UISetStyle((UIStyle){.padding = {10, 10},
+                         /* .roundness = {10,10,10,10}, */
+            .roundness = {5,5,5,5},
+            .fontSize = fontSize,
                          .childGap = {10, 20},
-                         .outlineWidth = 4,
+                         .outlineWidth = 2,
                          .backgroundColor=ColorFromHex(0xE06B80FF),
                          .outlineColor=ColorFromHex(0xCD2C58FF),
                          .textColor=ColorFromHex(0x5a1320ff),
                          .radialSize = 20,
-                         .checkBoxSize = 50});
+                         .checkBoxSize = 30});
+
+    UITextEx(S("FPS meter"), tsprintf("FPS: %.02f\n", fps));
 
     UIPushParent(UIContainerGrow(S("container"), UIFlagsLayoutH | UIFlagsAlignCenter));
 
@@ -46,8 +66,6 @@ void GameUpdateAndRender(FrameInfo *info) {
     UITextEx(S("testMessage5"), S("Byasde"));
 
     UIPopParent();
-
-    UICircle(S("Circle"));
 
 //    UIPushParent(UIContainerFit(S("container2"), UIFlagsDrawBackground));
 
@@ -70,8 +88,6 @@ void GameUpdateAndRender(FrameInfo *info) {
 
     Vector4 color = Vector42DLerp(ColorFromHex(0xff0000ff), ColorFromHex(0x00ff00ff), ColorFromHex(0x0000ffff),
                                   ColorFromHex(0x000000ff), value);
-
-    fontSize = Lerp(10, 50, value.x);
 
     for (usize i = 0; i < 300; ++i)
         DrawCircleEx(Vector2Sub(info->resolution, (Vector2){100, 100}), 50, color, color, 0);

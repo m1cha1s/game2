@@ -118,7 +118,7 @@ typedef struct String {
     u8 *data;
     usize length;
 } String;
-#define S(s) ((String){.data=(u8*)(s), .length=CStringLength((s))})
+#define S(s) ((String){.data=(u8*)(s), .length=CStringLength((char*)(s))})
 
 usize HashString(String string);
 

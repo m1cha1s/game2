@@ -2359,21 +2359,16 @@ usize GetIndexAtOffsetEx(String str, f32 height, f32 lineSpace, f32 maxWidth, Ve
     for (usize i = 0; i < str.length; ++i) {
         if (str.data[i] == '\n') {
             ++lineNo;
-            // pos.y += height + lineSpace;
             pos.x = 0;
         }
 
         f32 glyphWidth = 0;
 
         if (!(str.data[i] < 32 || str.data[i] > 32+96)) {
-            // stbtt_aligned_quad q;
-            // f32 start = pos.x;
-            // stbtt_GetBakedQuad(vk.charData, 512,512, str.data[i]-32, &pos.x,&pos.y,&q,1);
             glyphWidth = vk.charData[str.data[i]-32].xadvance*scale;
         }
 
-        printf("%f\n", glyphWidth);
-
+        pos.x += glyphWidth;
         glyphWidth *= 0.5;
 
         if (lineOk && lineNo != lineNoOk) return i;

@@ -324,7 +324,6 @@ void UIEnd(void) {
         while (current) {
             if (current->lastFrame != currentState->frameNum) {
                 DLLRemoveNP(currentState->hashTable[i].first, currentState->hashTable[i].last, current, hashNext, hashPrev);
-                printf("Puriging %lu\n", current->hash);
                 PoolFree(currentState->uiNodeFreeList, current);
             }
             current = current->hashNext;
@@ -646,7 +645,7 @@ String UITextField(String key) {
     b32 pressed = IsMouseButtonPressed(MouseButtonLeft);
     b32 down = IsMouseButtonDown(MouseButtonLeft);
 
-    if (!node->active && hover) node->glowStrength = 1;
+    if (!node->active && !currentState->inputCaptured && hover) node->glowStrength = 1;
 
     if (!currentState->inputCaptured && !node->active && hover && pressed) {
         currentState->inputCaptured = true;
