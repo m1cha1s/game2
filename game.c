@@ -49,9 +49,9 @@ void GameUpdateAndRender(FrameInfo *info) {
             .fontSize = fontSize,
                          .childGap = {10, 20},
                          .outlineWidth = 2,
-                         .backgroundColor=ColorFromHex(0xE06B80FF),
-                         .outlineColor=ColorFromHex(0xCD2C58FF),
-                         .textColor=ColorFromHex(0x5a1320ff),
+                         .backgroundColor=ColorFromHex(0x181818FF),
+                         .outlineColor=ColorFromHex(0x453d41FF),
+                         .textColor=ColorFromHex(0xFFFFFFFF),
                          .radialSize = 20,
                          .checkBoxSize = 30});
 
