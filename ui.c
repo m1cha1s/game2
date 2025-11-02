@@ -88,6 +88,29 @@ void UIPopParent(void) {
     currentState->parent = currentState->parent->parent;
 }
 
+static Vector2 MeasureString(String string, float size) {
+    Vector2 dims = {0};
+    Vector2 p = {0};
+    float lineSpacing = 0.3*size;
+
+    p.y += size;
+
+    for (usize i = 0; i < string.length; ++i) {
+        if (string.data[i] == '\n') {
+            p.x = 0;
+            p.y += size + lineSpacing;
+            continue;
+        }
+
+        p.x += R_GetGlyphAdvance(string.data[i], size);
+        
+        dims.x = Max(dims.x, p.x);
+    }    
+
+    dims.y = p.y;
+    return dims;
+}
+
 static void UISizeHorizontal(UINode *root) {
     if (!root) return;
 
@@ -528,7 +551,7 @@ Vector2 UI2DPicker(String key, f32 width, Vector4 colorUL, Vector4 colorUR, Vect
     UINode *node = UICreateNode(key);
 
     if (width == 0)
-        node->dims[UIDimAxisX].kind = UIDimGrow; // TODO: This should be probably growing
+        node->dims[UIDimAxisX].kind = UIDimGrow;
     else {
         node->dims[UIDimAxisX].kind = UIDimPixels;
         node->dims[UIDimAxisX].size = width;
@@ -604,6 +627,36 @@ Vector2 UI2DPicker(String key, f32 width, Vector4 colorUL, Vector4 colorUR, Vect
     return node->value;
 }
 
+static usize GetIndexAtOffset(String string, float size, Vector2 offset) {
+    Vector2 pos = {0};
+    usize lineNo = 0;
+    b32 lineOk = false;
+    usize lineNoOk = 0;
+    float lineSpace = 0.3*size;
+
+    float baseline = R_GetFontBaseline(size);
+
+    for (usize i = 0; i < string.length; ++i) {
+        if (string.data[i] == '\n') {
+            ++lineNo;
+            pos.x = 0;
+        }
+
+        float glyphAdvance = R_GetGlyphAdvance(string.data[i], size);
+
+        pos.x += glyphAdvance;
+        glyphAdvance *= 0.5;
+
+        if ( lineOk && lineNo != lineNoOk ) return i;
+        if ( size + lineNo*(size + lineSpace) > offset.y ) {
+            lineOk = true;
+            lineNoOk = lineNo;
+        }
+        if ( lineOk && pos.x - glyphAdvance > offset.x ) return i;
+    }
+    return string.length;
+}
+
 String UITextField(String key) {
     UINode *node = UICreateNode(key);
 
@@ -622,6 +675,15 @@ String UITextField(String key) {
 
     if (!node->active && !currentState->inputCaptured && hover) node->glowStrength = 1;
 
+    usize possibleCursorIndex = 0;
+    if (hover && (pressed || down)) {
+        Vector2 offset = Vector2Sub(GetMousePosition(), Vector2Add(pos, (Vector2){node->style.padding[UIDimAxisX], node->style.padding[UIDimAxisY]}));
+        offset.x = Max(offset.x, 0);
+        offset.y = Max(offset.y, 0);
+        
+        possibleCursorIndex = GetIndexAtOffset(node->text, node->style.fontSize, offset);
+    }
+    
     if (!currentState->inputCaptured && !node->active && hover && pressed) {
         currentState->inputCaptured = true;
         node->active = true;
@@ -629,9 +691,9 @@ String UITextField(String key) {
         Vector2 offset = Vector2Sub(GetMousePosition(), Vector2Add(pos, (Vector2){node->style.padding[UIDimAxisX], node->style.padding[UIDimAxisY]}));
         offset.x = Max(offset.x, 0);
         offset.y = Max(offset.y, 0);
-        node->cursor = GetIndexAtOffset(node->text, node->style.fontSize, offset); // TODO: Reimplement 
+        node->cursor = possibleCursorIndex;
 
-        node->cursor = Clamp(node->cursor, 0, node->editableString.length); // TODO: Handle the cursor
+        node->cursor = Clamp(node->cursor, 0, node->editableString.length);
     }
 
     if (node->active) {
@@ -641,9 +703,8 @@ String UITextField(String key) {
             Vector2 offset = Vector2Sub(GetMousePosition(), Vector2Add(pos, (Vector2){node->style.padding[UIDimAxisX], node->style.padding[UIDimAxisY]}));
             offset.x = Max(offset.x, 0);
             offset.y = Max(offset.y, 0);
-            node->cursor = GetIndexAtOffset(node->text, node->style.fontSize, offset); // TODO: Reimplement 
+            node->cursor = possibleCursorIndex;
             node->text = (String){.data = node->editableString.data, .length = node->editableString.length};
-            node->value = GetCharOffset(node->text, node->style.fontSize, node->cursor); // TODO: Reimplement 
         }
 
         if (!hover && pressed) {
@@ -676,7 +737,6 @@ String UITextField(String key) {
             }
             node->cursor = Clamp(node->cursor, 0, node->editableString.length);
             node->text = (String){.data = node->editableString.data, .length = node->editableString.length};
-            node->value = GetCharOffset(node->text, node->style.fontSize, node->cursor);
         }
     }
 
