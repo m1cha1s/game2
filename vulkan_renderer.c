@@ -157,6 +157,17 @@ const u32 indexBuffer[] = {
 //     {  -0.5, 1, 1, 0, },
 // };
 
+typedef struct {
+    VkBuffer buffer;
+    VkDeviceMemory memory;
+    void *mapped;
+} VulkanBuffer;
+
+typedef struct {
+    VkImage image;
+    VkImageView view;
+} VulkanTexture;
+
 struct {
     VkDebugUtilsMessengerEXT debugMessenger;
     VkInstance instance;
@@ -1211,7 +1222,7 @@ void ReallocBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryProperty
     vkBindBufferMemory(vk.device, *buffer, *memory, 0);
 }
 
-VkCommandBuffer BeginSingleTimeCommands() {
+VkCommandBuffer BeginSingleTimeCommands() { // TODO: Change this
     VkCommandBufferAllocateInfo allocInfo = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
@@ -1232,7 +1243,7 @@ VkCommandBuffer BeginSingleTimeCommands() {
     return commandBuffer;
 }
 
-void EndSingleTimeCommands(VkCommandBuffer commandBuffer) {
+void EndSingleTimeCommands(VkCommandBuffer commandBuffer) { // TODO: Change this
     vkEndCommandBuffer(commandBuffer);
 
     VkSubmitInfo submitInfo = {
@@ -1260,7 +1271,7 @@ void CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size) {
     EndSingleTimeCommands(commandBuffer);
 }
 
-void CreateVertexBuffer() {
+void CreateVertexBuffer() { // NOTE: Idk
     VkDeviceSize bufferSize = sizeof(vertexBuffer);
 
     VkBuffer stagingBuffer;
@@ -1280,7 +1291,7 @@ void CreateVertexBuffer() {
     vkFreeMemory(vk.device, stagingBufferMemory, NULL);
 }
 
-void CreateIndexBuffer() {
+void CreateIndexBuffer() { // NOTE: Idk
     VkDeviceSize bufferSize = sizeof(indexBuffer);
 
     VkBuffer stagingBuffer;
@@ -1300,7 +1311,7 @@ void CreateIndexBuffer() {
     vkFreeMemory(vk.device, stagingBufferMemory, NULL);
 }
 
-void CreateUniformBuffers() {
+void CreateUniformBuffers() { // TODO: Change
     VkDeviceSize bufferSize = sizeof(Vector2);
 
     ArraySetLength(vk.uniformBuffers, INFLIGHT_FRAME_COUNT);
@@ -1358,7 +1369,7 @@ void CreateUniformBuffers() {
     }
 }
 
-void CreateDescriptorPool() {
+void CreateDescriptorPool() { // TODO: Change, will be handled differently
     VkDescriptorPoolSize poolSize = {
         .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
         .descriptorCount = (u32)INFLIGHT_FRAME_COUNT,
@@ -1394,7 +1405,7 @@ void CreateDescriptorPool() {
     }
 }
 
-void UpdateDescriptorSets(u32 frame) {
+void UpdateDescriptorSets(u32 frame) { // NOTE: This will also change, become more generic
     VkDescriptorBufferInfo bufferInfo = {
         .buffer = vk.uniformBuffers.data[frame],
         .offset = 0,
@@ -1502,7 +1513,7 @@ void UpdateDescriptorSets(u32 frame) {
     vkUpdateDescriptorSets(vk.device, ArrayCount(descWrite), descWrite, 0, NULL);
 }
 
-void CreateDescriptorSets() {
+void CreateDescriptorSets() { // TODO: This will also change
     {
         VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT] = { vk.descriptorSetLayout, vk.descriptorSetLayout, };
 
@@ -1525,7 +1536,7 @@ void CreateDescriptorSets() {
     }
 }
 
-void CreateImage(u32 width, u32 height, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VkMemoryPropertyFlags properties, VkImage *image, VkDeviceMemory *imageMemory) {
+void CreateImage(u32 width, u32 height, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VkMemoryPropertyFlags properties, VkImage *image, VkDeviceMemory *imageMemory) { // NOTE: Not as complete as i would like
     VkImageCreateInfo imageInfo = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D,
@@ -1634,7 +1645,7 @@ void CopyBufferToImage(VkBuffer buffer, VkImage image, u32 width, u32 height) {
     EndSingleTimeCommands(commandBuffer);
 }
 
-void CreateTextureImage() {
+void CreateTextureImage() { // NOTE: Will be changed, cause font atlas will be geneated based on the glyph cache
     usize fontFileSize = 0;
     u8 *fontFile = LoadFile(&vk.fontArena, "JetBrainsMono-Regular.ttf", &fontFileSize);
 
@@ -1709,23 +1720,31 @@ void RendererBegin(void) {
     CreateInstance();
     CreateSurface();
     PickPhysicalDevice();    
-    CreateLogicalDevice();   
+    CreateLogicalDevice();
+    
     CreateSwapchain();
     CreateImageViews();
+
     CreateRenderPass();    
     CreateDescriptorSetLayout();
     CreatePipeline();
+
     CreateFramebuffers();
+
     CreateCommandPool();
+
     CreateTextureImage();
     CreateTextureImageView();
     CreateTextureSampler();
     CreateVertexBuffer();
     CreateIndexBuffer();
     CreateUniformBuffers();
+
     CreateDescriptorPool();
     CreateDescriptorSets();
+
     CreateCommandBuffers();
+
     CreateSyncObjects();
 }
 
@@ -1934,7 +1953,7 @@ void CreateTiles() {
     ArenaReset(&vk.tileArena);
 }
 
-void UpdateDrawCmdList() {
+void UpdateDrawCmdList() { // NOTE: This could use a generic helper
     CreateTiles();
 
     if (vk.drawCmdList.length > vk.gpuDrawCmdBufferCapacity) {
@@ -1991,7 +2010,7 @@ void UpdateTiles() {
     MemoryCopy(&vk.tileMetadata, vk.tileMetadataBuffersMapped[vk.currentFrame], sizeof(vk.tileMetadata));
 }
 
-void RendererSubmitFrame() {
+void RendererSubmitFrame() { // TODO: Change, currently very hardcoded
     vkWaitForFences(vk.device, 1, &vk.inFlightFences.data[vk.currentFrame], VK_TRUE, UINT64_MAX);
 
     u32 imageIndex;
@@ -2063,7 +2082,7 @@ void RendererSubmitFrame() {
     vk.currentFrame = (vk.currentFrame + 1) % INFLIGHT_FRAME_COUNT;
 }
 
-void RendererEnd(void) {
+void RendererEnd(void) { // TODO: Cleanup, currently we leak a ton o stuff
     vkDeviceWaitIdle(vk.device);
 
     for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
@@ -2109,7 +2128,7 @@ void RendererEnd(void) {
     vkDestroyInstance(vk.instance, NULL);
 }
 
-static void AddDrawCmd(DrawCmd cmd) {
+static void AddDrawCmd(DrawCmd cmd) { // NOTE: Helper probably unnecessary
     ArrayPush(vk.drawCmdList, cmd);
 }
 
@@ -2205,6 +2224,78 @@ void DrawLineEx(Vector2 p1, Vector2 p2, f32 width, Vector4 colorP1, Vector4 colo
     };
 
     AddDrawCmd(cmd);
+}
+
+Vector2 R_DrawCodepoint(Vector2 position, u32 codepoint, f32 size, Vector4 tint) {
+    if (codepoint < 32 || codepoint > 32+96) {
+        return (Vector2){0};
+    }
+
+    f32 scale = size/BAKED_FONT_HEIGHT;
+
+    Vector2 p = {0};
+
+    stbtt_aligned_quad q;
+    stbtt_GetBakedQuad(vk.charData, 512,512, codepoint-32, &p.x,&p.y,&q,1);
+
+    f32 w = (q.x1-q.x0)*scale;
+    f32 h = (q.y1-q.y0)*scale;
+
+    if ((w != 0) && (h != 0)) {
+        DrawCmd cmd = {
+            .type = DrawCmdRectWithFont,
+            .positions = {
+                {position.x, position.y + q.y0*scale},
+            },
+            .dimensions = {w, h},
+            .colors = {tint, tint, tint, tint},
+            .texCoords = {q.s0, q.t0, q.s1, q.t1},
+        };
+
+        AddDrawCmd(cmd);
+    }
+
+    if (vk.charData[codepoint-32].xadvance == 0) position.x += w;
+    else position.x += vk.charData[codepoint-32].xadvance*scale;
+
+    return position;
+}
+
+Vector2 R_GetGlyphDimensions(u32 codepoint, f32 size) {
+    if (codepoint < 32 || codepoint > 32+96) {
+        return (Vector2){0};
+    }
+
+    Vector2 p = {0};
+
+    f32 scale = size/BAKED_FONT_HEIGHT;
+
+    stbtt_aligned_quad q;
+    stbtt_GetBakedQuad(vk.charData, 512,512, codepoint-32, &p.x,&p.y,&q,1);
+
+    f32 w = (q.x1-q.x0)*scale;
+    f32 h = (q.y1-q.y0)*scale;
+
+    return (Vector2){w,h};
+}
+
+f32 R_GetGlyphAdvance(u32 codepoint, f32 size) {
+    if (codepoint < 32 || codepoint > 32+96) {
+        return 0;
+    }
+
+    f32 scale = size/BAKED_FONT_HEIGHT;
+
+    return vk.charData[codepoint-32].xadvance*scale; 
+}
+
+f32 R_GetFontBaseline(f32 size) {
+    int x0, y0, x1, y1;
+    stbtt_GetFontBoundingBox(&vk.fontInfo, &x0, &y0, &x1, &y1);
+
+    float SF = stbtt_ScaleForPixelHeight(&vk.fontInfo, fontSize);
+
+    return SF*-y0;
 }
 
 Vector2 DrawCodepoint(Vector2 pos, f32 height, s32 codepoint, Vector4 color) {

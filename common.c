@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <string.h>
+#include <stdarg.h>
 
 Vector2 Vector2Sub(Vector2 a, Vector2 b) {
     return (Vector2){a.x-b.x, a.y-b.y};
@@ -189,4 +191,20 @@ b32 IsPointInCircle(Vector2 point, Vector2 pos, f32 radius) {
 
 b32 RectRectCollision(Vector2 pos0, Vector2 dims0, Vector2 pos1, Vector2 dims1) {
     return pos0.x < pos1.x+dims1.x && pos0.x+dims0.x > pos1.x && pos0.y < pos1.y+dims1.y && pos0.y+dims0.y > pos1.y;
+}
+
+String TempStringFmt(const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+
+    usize length = vsnprintf(NULL, 0, fmt, args);
+    va_end(args);
+
+    u8 *buffer = ArenaAlloc(&scratchSpace, length+1);
+
+    va_start(args, fmt);
+    length = vsnprintf((char*)buffer, length+1, fmt, args);
+    va_end(args);
+
+    return S(buffer);
 }

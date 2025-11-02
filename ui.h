@@ -33,8 +33,17 @@ typedef struct {
 
 enum {
     UIFlagsLayoutH = (1llu<<0),
-    UIFlagsScrollable = (1llu<<1),
-    UIFlagsAlignCenter = (1llu<<2),
+    UIFlagsLayoutUV = (1llu<<1),
+    UIFlagsScrollable = (1llu<<2),
+    UIFlagsAlignCenter = (1llu<<3),
+
+    UIFlagsDrawBackground = (1llu<<4),
+    UIFlagsDrawBorder = (1llu<<5),
+    UIFlagsDrawTextured = (1llu<<6),
+    UIFlagsDrawGroupped = (1llu<<7),
+    UIFlagsDrawText = (1llu<<8),
+    UIFlagsDrawGradient = (1llu<<9),
+    UIFlagsDrawCursor = (1llu<<9),
 };
 
 typedef struct {
@@ -73,7 +82,6 @@ struct UINode {
     usize lastFrame;
 
     u32 flags;
-    UINodeDrawProc drawProc;
 
     b32 active;
     Vector2 draggingOffset;

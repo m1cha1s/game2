@@ -45,7 +45,6 @@ UINode *UICreateNode(String key) {
     node->style = currentState->style;
     node->glowStrength = 0;
     node->flags = 0;
-    node->drawProc = NULL;
 
     DLLPushBack(currentState->parent->firstChild, currentState->parent->lastChild, node);
 
@@ -76,8 +75,6 @@ void UIBegin(UIState *state, Vector2 pos, Vector2 dims) {
 
     currentState->root->size[UIDimAxisX] = dims.x;
     currentState->root->size[UIDimAxisY] = dims.y;
-
-    currentState->root->drawProc = UIDrawRoot;
 
     UIPushParent(currentState->root);
 }
@@ -123,14 +120,12 @@ static void UISizeHorizontal(UINode *root) {
 
                 current->size[UIDimAxisX] = val + 2*current->style.padding[UIDimAxisX] + (childCount ? (childCount-1)*current->style.childGap[UIDimAxisX] : 0);
             } break;
-            case UIDimGrow: {
-                UISizeHorizontal(current);
-            } break;
             case UIDimSameAsWidth: {
                 Assert(0);
             } break;
             default: break;
         }
+        UISizeHorizontal(current);
         current = current->next;
     }
 }
@@ -222,11 +217,9 @@ static void UISizeVertical(UINode *root) {
             case UIDimSameAsWidth: {
                 current->size[UIDimAxisY] = current->size[UIDimAxisX];
             } break;
-            case UIDimGrow: {
-                UISizeVertical(current);
-            } break;
             default: break;
         }
+        UISizeVertical(current);
         current = current->next;
     }
 }
@@ -283,14 +276,26 @@ static void UIPosition(UINode *root) {
     UINode *current = root->firstChild;
 
     f32 pos[UIDimAxisCount] = {root->pos[UIDimAxisX] + root->style.padding[UIDimAxisX], root->pos[UIDimAxisY] + root->style.padding[UIDimAxisY]};
+
     while (current) {
         for (usize i = 0; i < UIDimAxisCount; ++i) {
-            current->pos[i] = pos[i];
-            b32 h = IsBitSet(root->flags, UIFlagsLayoutH);
-            if ((h && (i == UIDimAxisX)) || ((!h) && (i == UIDimAxisY))) {
-                pos[i] += current->size[i] + root->style.childGap[i];
-            } else if (IsBitSet(root->flags, UIFlagsAlignCenter) && (root->size[i] - 2*root->style.padding[i]) >= current->size[i]){
-                current->pos[i] += (root->size[i] - 2*root->style.padding[i] - current->size[i])/2;
+            if (IsBitSet(root->flags, UIFlagsLayoutUV)) {
+                float width = root->size[i] - 2*root->style.padding[i];
+                float value = i == 0 ? root->value.x : root->value.y;
+                float position = pos[i] + root->style.padding[i] + Lerp(0, width, value);
+                if (IsBitSet(root->flags, UIFlagsAlignCenter)) {
+                    position -= current->size[i]/2;
+                }
+
+                current->pos[i] = position;
+            } else {
+                current->pos[i] = pos[i];
+                b32 h = IsBitSet(root->flags, UIFlagsLayoutH);
+                if ((h && (i == UIDimAxisX)) || ((!h) && (i == UIDimAxisY))) {
+                    pos[i] += current->size[i] + root->style.childGap[i];
+                } else if (IsBitSet(root->flags, UIFlagsAlignCenter) && (root->size[i] - 2*root->style.padding[i]) >= current->size[i]){
+                    current->pos[i] += (root->size[i] - 2*root->style.padding[i] - current->size[i])/2;
+                }
             }
         }
         UIPosition(current);
@@ -306,11 +311,84 @@ static void UILayout(UINode *root) {
     UIPosition(root);
 }
 
+static void DrawText(Vector2 pos, float size, String string, Vector4 tint) {
+    Vector2 p = pos;
+    float lineSpacing = 0.3*size;
+
+    for (usize i = 0; i < string.length; ++i) {
+        if (string.data[i] == '\n') {
+            p.x = pos.x;
+            p.y += size + lineSpacing;
+            continue;
+        }
+
+        p = R_DrawCodepoint(p, string.data[i], size, tint);
+    }
+}
+
 void UIDraw(UINode *root) {
     if (!root) return;
 
     if (root->size[UIDimAxisX] > 0|| root->size[UIDimAxisY] > 0) {
-        if (root->drawProc) root->drawProc(root);
+
+        if (IsBitSet(root->flags, UIFlagsDrawGroupped)) GroupBegin();
+
+        if (IsBitSet(root->flags, UIFlagsDrawBackground)) {
+            Vector2 pos = {root->pos[UIDimAxisX], root->pos[UIDimAxisY]};
+            Vector2 dims = {root->size[UIDimAxisX], root->size[UIDimAxisY]};
+            DrawRectangleEx(pos, dims, root->style.roundness, root->style.backgroundColor, root->glowStrength);
+        }
+
+        if (IsBitSet(root->flags, UIFlagsDrawGradient)) {
+            Vector2 pos = {root->pos[UIDimAxisX], root->pos[UIDimAxisY]};
+            Vector2 dims = {root->size[UIDimAxisX], root->size[UIDimAxisY]};
+            DrawRectangleGradientEx(pos, dims, root->style.roundness, root->cornerColors[0], root->cornerColors[1], root->cornerColors[2], root->cornerColors[3], root->glowStrength);
+        }
+
+        if (IsBitSet(root->flags, UIFlagsDrawText)) {
+            float fontOffset = root->style.fontSize - R_GetFontBaseline(root->style.fontSize);
+
+            Vector2 pos = (Vector2){
+                root->pos[UIDimAxisX] + root->style.padding[UIDimAxisX],
+                root->pos[UIDimAxisY] + root->style.padding[UIDimAxisY]+fontOffset
+            };
+            
+            float lineSpacing = 0.3*root->style.fontSize;
+            String string = root->text;
+            Vector2 p = pos;
+
+            for (usize i = 0; i < string.length+1; ++i) {
+                if (IsBitSet(root->flags, UIFlagsDrawCursor) && i == root->cursor) {
+                    DrawLineEx((Vector2){p.x, p.y-fontOffset},
+                               (Vector2){p.x, p.y-fontOffset+root->style.fontSize},
+                               root->style.outlineWidth,
+                               root->style.outlineColor,
+                               root->style.outlineColor,
+                               root->glowStrength
+                        );
+                }
+
+                if (i < string.length) {
+                    if (string.data[i] == '\n') {
+                        p.x = pos.x;
+                        p.y += root->style.fontSize + lineSpacing;
+                        continue;
+                    }
+
+                    p = R_DrawCodepoint(p, string.data[i], root->style.fontSize, root->style.textColor);
+                }
+            }
+        }
+
+
+        if (IsBitSet(root->flags, UIFlagsDrawBorder)) {
+            Vector2 pos = {root->pos[UIDimAxisX], root->pos[UIDimAxisY]};
+            Vector2 dims = {root->size[UIDimAxisX], root->size[UIDimAxisY]};
+            DrawRectangleOutlineEx(pos, dims, root->style.roundness, root->style.outlineWidth, root->style.outlineColor, root->glowStrength);
+        }
+
+        if (IsBitSet(root->flags, UIFlagsDrawGroupped)) GroupEnd();
+
         UIDraw(root->firstChild);
     }
 
@@ -338,30 +416,15 @@ void UISetStyle(UIStyle style) {
     currentState->root->style = currentState->style = style;
 }
 
-void UIDrawTextProc(UINode *node) {
-    float fontOffset = node->style.fontSize-GetBaseline(node->style.fontSize);
-
-    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+fontOffset},
-               node->style.fontSize,
-               node->text,
-               node->style.textColor);
-}
-
 void UITextEx(String key, String text) {
     UINode *node = UICreateNode(key);
 
     node->dims[UIDimAxisX].kind = UIDimTextContent;
     node->dims[UIDimAxisY].kind = UIDimTextContent;
 
-    node->drawProc = UIDrawTextProc;
+    node->flags = UIFlagsDrawText;
 
     node->text = text;
-}
-
-void UIDrawRect(UINode *node) {
-    Vector2 pos = {node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
-    Vector2 dims = {node->size[UIDimAxisX], node->size[UIDimAxisY]};
-    DrawRectangleOutlineEx(pos, dims, node->style.roundness, node->style.outlineWidth, node->style.outlineColor, 0);
 }
 
 UINode *UIContainerFit(String key, u32 flags) {
@@ -372,8 +435,6 @@ UINode *UIContainerFit(String key, u32 flags) {
 
     node->flags = flags;
 
-//    node->drawProc = UIDrawRect;
-
     return node;
 }
 
@@ -382,8 +443,6 @@ UINode *UIContainerGrow(String key, u32 flags) {
 
     node->dims[UIDimAxisX].kind = UIDimChildrenSum;
     node->dims[UIDimAxisY].kind = UIDimChildrenSum;
-
-//    node->drawProc = UIDrawRect;
 
     if (IsBitSet(flags, UIFlagsLayoutH)) {
         node->dims[UIDimAxisX].kind = UIDimGrow;
@@ -396,35 +455,6 @@ UINode *UIContainerGrow(String key, u32 flags) {
     return node;
 }
 
-void UIDrawButtonProc(UINode *node) {
-    b32 hover = IsPointInRect(GetMousePosition(), (Vector2){node->pos[UIDimAxisX], node->pos[UIDimAxisY]}, (Vector2){node->size[UIDimAxisX], node->size[UIDimAxisY]});
-    b32 down = IsMouseButtonDown(MouseButtonLeft);
-
-    if (hover && !down) GroupBegin();
-
-    DrawRectangleEx((Vector2){node->pos[UIDimAxisX], node->pos[UIDimAxisY]},
-                    (Vector2){node->size[UIDimAxisX], node->size[UIDimAxisY]},
-                    node->style.roundness,
-                    node->style.backgroundColor,
-                    0);
-
-    DrawRectangleOutlineEx((Vector2){node->pos[UIDimAxisX], node->pos[UIDimAxisY]},
-                           (Vector2){node->size[UIDimAxisX], node->size[UIDimAxisY]},
-                           node->style.roundness,
-                           node->style.outlineWidth,
-                           node->style.outlineColor,
-                           node->glowStrength);
-
-    float fontOffset = node->style.fontSize-GetBaseline(node->style.fontSize);
-
-    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+fontOffset},
-               node->style.fontSize,
-               node->text,
-               node->style.textColor);
-
-    if (hover && !down) GroupEnd();
-}
-
 b32 UIButton(String key, String text) {
     UINode *node = UICreateNode(key);
 
@@ -432,22 +462,20 @@ b32 UIButton(String key, String text) {
     node->dims[UIDimAxisY].kind = UIDimTextContent;
     node->text = text;
 
-    node->drawProc = UIDrawButtonProc;
+    node->flags |= UIFlagsDrawBackground | UIFlagsDrawBorder | UIFlagsDrawText;
 
     b32 hover = IsPointInRect(GetMousePosition(), (Vector2){node->pos[UIDimAxisX], node->pos[UIDimAxisY]}, (Vector2){node->size[UIDimAxisX], node->size[UIDimAxisY]});
     b32 released = IsMouseButtonReleased(MouseButtonLeft);
+    b32 down = IsMouseButtonDown(MouseButtonLeft);
 
     if (!currentState->inputCaptured && hover) {
         node->glowStrength = 1;
+        if (!down) {
+            node->flags |= UIFlagsDrawGroupped;
+        }
     }
 
     return !currentState->inputCaptured && hover && released;
-}
-
-void UIDrawCircleProc(UINode *node) {
-    f32 radius = node->size[UIDimAxisX]/2;
-    Vector2 pos = Vector2Add((Vector2){node->pos[UIDimAxisX], node->pos[UIDimAxisY]}, (Vector2){radius, radius});
-    DrawCircleEx(pos, radius, node->style.backgroundColor, node->style.backgroundColor, node->glowStrength);
 }
 
 void UICircle(String key) {
@@ -457,37 +485,12 @@ void UICircle(String key) {
     node->dims[UIDimAxisX].size = node->style.radialSize*2;
     node->dims[UIDimAxisY].kind = UIDimSameAsWidth;
 
-    node->drawProc = UIDrawCircleProc;
-}
+    node->flags |= UIFlagsDrawBackground;
 
-void UIDrawCheckBox(UINode *node) {
-    GroupBegin();
-
-    Vector2 dims = (Vector2){node->size[UIDimAxisX], node->size[UIDimAxisY]};
-    Vector2 p1 = (Vector2){node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
-    Vector2 p2 = Vector2Add(p1, dims);
-
-    DrawRectangleEx(p1,
-                    dims,
-                    node->style.roundness,
-                    node->style.backgroundColor,
-                    0);
-
-    DrawRectangleOutlineEx(p1,
-                           dims,
-                           node->style.roundness,
-                           node->style.outlineWidth,
-                           node->style.outlineColor,
-                           node->glowStrength);
-
-    if (node->value.x > 0) {
-        DrawLineEx(p1, p2, node->style.outlineWidth,
-                   node->style.outlineColor, node->style.outlineColor, 0);
-        DrawLineEx((Vector2){p2.x, p1.y}, (Vector2){p1.x, p2.y}, node->style.outlineWidth,
-                   node->style.outlineColor, node->style.outlineColor, 0);
-    }
-
-    GroupEnd();
+    node->style.roundness.x = node->style.radialSize;
+    node->style.roundness.y = node->style.radialSize;
+    node->style.roundness.z = node->style.radialSize;
+    node->style.roundness.w = node->style.radialSize;
 }
 
 b32 UICheckBox(String key) {
@@ -497,7 +500,7 @@ b32 UICheckBox(String key) {
     node->dims[UIDimAxisX].size = node->style.checkBoxSize;
     node->dims[UIDimAxisY].kind = UIDimSameAsWidth;
 
-    node->drawProc = UIDrawCheckBox;
+    node->flags |= UIFlagsDrawBackground | UIFlagsDrawBorder;
 
     b32 hover = IsPointInRect(GetMousePosition(), (Vector2){node->pos[UIDimAxisX], node->pos[UIDimAxisY]}, (Vector2){node->size[UIDimAxisX], node->size[UIDimAxisY]});
     b32 released = IsMouseButtonReleased(MouseButtonLeft);
@@ -521,25 +524,6 @@ b32 UICheckBox(String key) {
     return node->value.x > 0;
 }
 
-void UIDraw2DPicker(UINode *node) {
-    Vector2 dims = (Vector2){node->size[UIDimAxisX], node->size[UIDimAxisY]};
-    Vector2 pos = (Vector2){node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
-    Vector2 selectorPos = Vector2Add(Vector2Scale(node->value, dims.x), pos);
-
-    DrawRectangleGradientEx(pos, dims, node->style.roundness, node->cornerColors[0],
-                            node->cornerColors[1], node->cornerColors[2], node->cornerColors[3], 0);
-
-    GroupBegin();
-
-    DrawCircleEx(selectorPos, node->style.radialSize, (Vector4){1,1,1,1}, (Vector4){1,1,1,1}, node->glowStrength);
-
-    Vector4 colorMix = Vector42DLerp(node->cornerColors[0], node->cornerColors[1], node->cornerColors[2], node->cornerColors[3], node->value);
-
-    DrawCircleEx(selectorPos, node->style.radialSize*0.7, colorMix, colorMix, 0);
-
-    GroupEnd();
-}
-
 Vector2 UI2DPicker(String key, f32 width, Vector4 colorUL, Vector4 colorUR, Vector4 colorBL, Vector4 colorBR) {
     UINode *node = UICreateNode(key);
 
@@ -551,23 +535,47 @@ Vector2 UI2DPicker(String key, f32 width, Vector4 colorUL, Vector4 colorUR, Vect
     }
     node->dims[UIDimAxisY].kind = UIDimSameAsWidth;
 
-    node->drawProc = UIDraw2DPicker;
-
     node->cornerColors[0] = colorUL;
     node->cornerColors[1] = colorUR;
     node->cornerColors[2] = colorBL;
     node->cornerColors[3] = colorBR;
 
+    node->style.padding[UIDimAxisX] = 0;
+    node->style.padding[UIDimAxisY] = 0;
+
+    node->flags |= UIFlagsDrawGradient | UIFlagsLayoutUV | UIFlagsAlignCenter;
+
     Vector2 pos = {node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
 
     Vector2 selectorPos = Vector2Add(Vector2Scale(node->value, node->size[UIDimAxisX]), pos);
+
+    Vector4 colorMix = Vector42DLerp(node->cornerColors[0], node->cornerColors[1], node->cornerColors[2], node->cornerColors[3], node->value);
+
+    UIPushParent(node);
+    
+    UINode *selector = UICreateNode(TempStringFmt("%.*s Selector", SFmt(key)));
+
+    selector->dims[UIDimAxisX].kind = UIDimPixels;
+    selector->dims[UIDimAxisX].size = selector->style.radialSize*2;
+    selector->dims[UIDimAxisY].kind = UIDimSameAsWidth;
+
+    selector->flags |= UIFlagsDrawBackground | UIFlagsDrawBorder | UIFlagsDrawGroupped;
+    selector->style.backgroundColor = colorMix;
+    selector->style.outlineColor = (Vector4){1,1,1,1};
+
+    selector->style.roundness.x = selector->style.radialSize;
+    selector->style.roundness.y = selector->style.radialSize;
+    selector->style.roundness.z = selector->style.radialSize;
+    selector->style.roundness.w = selector->style.radialSize;
+
+    UIPopParent();
 
     b32 hover = IsPointInCircle(GetMousePosition(), selectorPos, node->style.radialSize);
     b32 hoverRect = IsPointInRect(GetMousePosition(), pos, (Vector2){node->size[UIDimAxisX], node->size[UIDimAxisY]});
     b32 pressed = IsMouseButtonPressed(MouseButtonLeft);
     b32 released = IsMouseButtonReleased(MouseButtonLeft);
 
-    if (!currentState->inputCaptured && hover) node->glowStrength = 1;
+    if (!currentState->inputCaptured && hover) selector->glowStrength = 1;
 
     if (!node->active && hover && pressed && !currentState->inputCaptured) {
         currentState->inputCaptured = true;
@@ -596,47 +604,14 @@ Vector2 UI2DPicker(String key, f32 width, Vector4 colorUL, Vector4 colorUR, Vect
     return node->value;
 }
 
-void UIDrawTextFieldProc(UINode *node) {
-    Vector2 pos = {node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
-    Vector2 dims = {node->size[UIDimAxisX], node->size[UIDimAxisY]};
-
-    GroupBegin();
-
-    DrawRectangleEx(pos, dims, node->style.roundness, node->style.backgroundColor, 0);
-    DrawRectangleOutlineEx(pos, dims, node->style.roundness, node->style.outlineWidth, node->style.outlineColor, node->glowStrength);
-
-    GroupEnd();
-
-    float fontOffset = node->style.fontSize-GetBaseline(node->style.fontSize);
-
-    DrawString((Vector2){node->pos[UIDimAxisX]+node->style.padding[UIDimAxisX], node->pos[UIDimAxisY]+node->style.padding[UIDimAxisY]+fontOffset},
-               node->style.fontSize,
-               node->text,
-               node->style.textColor);
-
-    Vector2 p1 = Vector2Add(pos, (Vector2){node->style.padding[UIDimAxisX], node->style.padding[UIDimAxisY]});
-
-    p1 = Vector2Add(p1, node->value);
-
-    Vector2 p2 = pos;
-
-    p2.x = p1.x;
-    p2.y = p1.y + MeasureString(S("H"), node->style.fontSize).y;
-
-    Vector4 cursorColor = {1,1,1,1};
-
-    if (node->active) DrawLineEx(p1, p2, node->style.outlineWidth, cursorColor, cursorColor, 0);
-}
-
-
 String UITextField(String key) {
     UINode *node = UICreateNode(key);
 
     node->dims[UIDimAxisX].kind = UIDimGrow;
     node->dims[UIDimAxisY].kind = UIDimTextContent;
-    node->dims[UIDimAxisY].minSize = MeasureString(S("H"), node->style.fontSize).y;
+    node->dims[UIDimAxisY].minSize = node->style.fontSize;
 
-    node->drawProc = UIDrawTextFieldProc;
+    node->flags |= UIFlagsDrawBackground | UIFlagsDrawBorder | UIFlagsDrawText | UIFlagsDrawGroupped | UIFlagsDrawCursor;
 
     Vector2 pos = {node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
     Vector2 dims = {node->size[UIDimAxisX], node->size[UIDimAxisY]};
@@ -654,7 +629,7 @@ String UITextField(String key) {
         Vector2 offset = Vector2Sub(GetMousePosition(), Vector2Add(pos, (Vector2){node->style.padding[UIDimAxisX], node->style.padding[UIDimAxisY]}));
         offset.x = Max(offset.x, 0);
         offset.y = Max(offset.y, 0);
-        node->cursor = GetIndexAtOffset(node->text, node->style.fontSize, offset);
+        node->cursor = GetIndexAtOffset(node->text, node->style.fontSize, offset); // TODO: Reimplement 
 
         node->cursor = Clamp(node->cursor, 0, node->editableString.length); // TODO: Handle the cursor
     }
@@ -666,9 +641,9 @@ String UITextField(String key) {
             Vector2 offset = Vector2Sub(GetMousePosition(), Vector2Add(pos, (Vector2){node->style.padding[UIDimAxisX], node->style.padding[UIDimAxisY]}));
             offset.x = Max(offset.x, 0);
             offset.y = Max(offset.y, 0);
-            node->cursor = GetIndexAtOffset(node->text, node->style.fontSize, offset);
+            node->cursor = GetIndexAtOffset(node->text, node->style.fontSize, offset); // TODO: Reimplement 
             node->text = (String){.data = node->editableString.data, .length = node->editableString.length};
-            node->value = GetCharOffset(node->text, node->style.fontSize, node->cursor);
+            node->value = GetCharOffset(node->text, node->style.fontSize, node->cursor); // TODO: Reimplement 
         }
 
         if (!hover && pressed) {
@@ -686,9 +661,13 @@ String UITextField(String key) {
                     ArrayRemove(node->editableString, node->cursor);
                 }
             } else if (ev.key == KeyDelete && ev.pressed) {
-                if (node->cursor < node->editableString.length && node->editableString.length-node->cursor) ArrayRemove(node->editableString, node->cursor);
+                if (node->cursor < node->editableString.length && node->editableString.length-node->cursor) {
+                    ArrayRemove(node->editableString, node->cursor);
+                }
             } else if (ev.key == KeyLeft && ev.pressed) {
-                if (node->cursor > 0) --node->cursor;
+                if (node->cursor > 0) {
+                    --node->cursor;
+                }
             } else if (ev.key == KeyRight && ev.pressed) {
                 ++node->cursor;
             } else if (ev.pressed){
@@ -699,7 +678,6 @@ String UITextField(String key) {
             node->text = (String){.data = node->editableString.data, .length = node->editableString.length};
             node->value = GetCharOffset(node->text, node->style.fontSize, node->cursor);
         }
-        // TODO: handle the keyboard/mouse input
     }
 
     node->text = (String){.data = node->editableString.data, .length = node->editableString.length};

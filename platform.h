@@ -119,8 +119,10 @@ typedef struct String {
     usize length;
 } String;
 #define S(s) ((String){.data=(u8*)(s), .length=CStringLength((char*)(s))})
+#define SFmt(s) (int)(s).length, (const char*)(s).data
 
 usize HashString(String string);
+String TempStringFmt(const char *fmt, ...);
 
 typedef struct Arena {
     usize *memory;

@@ -1,6 +1,13 @@
 #ifndef _RENDERER_H
 #define _RENDERER_H
 
+/*
+
+  TODO:
+  - Move the font operations out of the renderer, make the renderer only manage the glyph atlas and cache
+
+ */
+
 #include "platform.h"
 
 void RendererBegin();
@@ -39,5 +46,11 @@ void DrawCString(Vector2 pos, f32 size, const char *cstr, Vector4 color);
 void DrawStringEx(Vector2 pos, f32 size, f32 lineSpace, f32 maxWidth, String str, Vector4 color);
 void DrawString(Vector2 pos, f32 size, String str, Vector4 color);
 float GetBaseline(float fontSize);
+
+// TODO: Add a different font option.
+Vector2 R_DrawCodepoint(Vector2 position, u32 codepoint, f32 size, Vector4 tint);
+Vector2 R_GetGlyphDimensions(u32 codepoint, f32 size);
+f32 R_GetGlyphAdvance(u32 codepoint, f32 size);
+f32 R_GetFontBaseline(f32 size);
 
 #endif

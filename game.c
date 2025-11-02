@@ -4,8 +4,6 @@
 
 #include <math.h>
 #include <stdio.h>
-#include <string.h>
-#include <stdarg.h>
 
 Vector2 pos = {0};
 
@@ -19,22 +17,6 @@ void GameInit(void) {
 
 f32 fps = 0;
 f32 fontSize = 30;
-
-String tsprintf(const char *fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-
-    usize length = vsnprintf(NULL, 0, fmt, args);
-    va_end(args);
-
-    u8 *buffer = ArenaAlloc(&scratchSpace, length+1);
-
-    va_start(args, fmt);
-    length = vsnprintf((char*)buffer, length+1, fmt, args);
-    va_end(args);
-
-    return S(buffer);
-}
 
 void GameUpdateAndRender(FrameInfo *info) {
     if (info->deltaTime) fps = (fps + 1/info->deltaTime)/2;
@@ -55,7 +37,7 @@ void GameUpdateAndRender(FrameInfo *info) {
                          .radialSize = 20,
                          .checkBoxSize = 30});
 
-    UITextEx(S("FPS meter"), tsprintf("FPS: %.02f\n", fps));
+    UITextEx(S("FPS meter"), TempStringFmt("FPS: %.02f\n", fps));
 
     UIPushParent(UIContainerGrow(S("container"), UIFlagsLayoutH | UIFlagsAlignCenter));
 
