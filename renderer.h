@@ -1,13 +1,6 @@
 #ifndef _RENDERER_H
 #define _RENDERER_H
 
-/*
-
-  TODO:
-  - Move the font operations out of the renderer, make the renderer only manage the glyph atlas and cache
-
- */
-
 #include "platform.h"
 
 void RendererBegin();
