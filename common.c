@@ -44,9 +44,9 @@ f32 Vector2Mag(Vector2 a) {
     return sqrt(lensq);
 }
 
-void *ArrayGrowf(ArrayHeader *header, void *data, usize elemSize, usize addCount) {
-    usize newCap = header->capacity;
-    usize newLen = header->length + addCount;
+void *ArrayGrowf(void *data, usize elemSize, usize addCount) {
+    usize newCap = ArrayCap(data);
+    usize newLen = ArrayLen(data) + addCount;
 
     while (newCap < newLen) {
         if (newCap == 0) {
@@ -56,15 +56,21 @@ void *ArrayGrowf(ArrayHeader *header, void *data, usize elemSize, usize addCount
         }
     }
 
-    void *newData = MemoryReserve(elemSize*newCap);
-    MemoryCommit(newData, elemSize*newCap);
+    void *newData = MemoryReserve(elemSize*newCap + sizeof(ArrayHeader));
+    MemoryCommit(newData, elemSize*newCap + sizeof(ArrayHeader));
+
+    newData = (ArrayHeader*)newData + 1;
+    ArrayHdr(newData)->length = 0;
 
     if (data) {
-        MemoryCopy(data, newData, elemSize*header->capacity);
-        MemoryRelease(data, elemSize*header->capacity);
+        MemoryCopy(data, newData, elemSize*ArrayCap(data));
+
+        ArrayHdr(newData)->length = ArrayHdr(data)->length;
+
+        MemoryRelease(ArrayHdr(data), elemSize*ArrayCap(data) + sizeof(ArrayHeader));
     }
 
-    header->capacity = newCap;
+    ArrayHdr(newData)->capacity = newCap;
     return newData;
 }
 

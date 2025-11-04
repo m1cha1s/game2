@@ -18,7 +18,6 @@
 #include "renderer.h"
 #include "renderer_defines.h"
 
-#define INFLIGHT_FRAME_COUNT 2
 #define MAX_COMMAND_COUNT 1024
 #define TILE_SIZE 32
 #define INITIAL_TILE_CAP 20
@@ -41,7 +40,6 @@ typedef struct Tile {
     u32 base;
     u32 count;
 } Tile;
-ArrayDef(Tile);
 
 typedef struct TileEntryIndexBucket TileEntryIndexBucket;
 struct TileEntryIndexBucket {
@@ -87,8 +85,6 @@ typedef struct {
     Vector4 texCoords;
 } DrawCmd;
 
-ArrayDef(DrawCmd);
-
 typedef struct {
     b32 graphicsFamilyAvailable;
     u32 graphicsFamily;
@@ -97,44 +93,10 @@ typedef struct {
 } QueueFamilyIndicies;
 
 typedef struct {
-    ARRAY_META
-    VkSurfaceFormatKHR *data;
-} Array_VkSurfaceFormatKHR;
-
-typedef struct {
-    ARRAY_META
-    VkPresentModeKHR *data;
-} Array_VkPresentModeKHR;
-
-typedef struct {
-    VkSurfaceCapabilitiesKHR capabilities;
-    Array_VkSurfaceFormatKHR formats;
-    Array_VkPresentModeKHR presentModes;
+    VkSurfaceCapabilitiesKHR  capabilities;
+    VkSurfaceFormatKHR       *formats;
+    VkPresentModeKHR         *presentModes;
 } SwapChainSupportDetails;
-
-typedef struct {
-    ARRAY_META
-    VkImage *data;
-} Array_VkImage;
-
-typedef struct {
-    ARRAY_META
-    VkImageView *data;
-} Array_VkImageView;
-
-typedef struct {
-    ARRAY_META
-    VkFramebuffer *data;
-} Array_VkFramebuffer;
-
-ArrayDef(VkSemaphore);
-ArrayDef(VkFence);
-ArrayDef(VkCommandBuffer);
-ArrayDef(VkBuffer);
-ArrayDef(VkDeviceMemory);
-ArrayDefName(void*, voidp);
-ArrayDef(VkDescriptorSet);
-ArrayDef(u32);
 
 typedef struct {
     Vector2 pos;
@@ -179,83 +141,62 @@ struct {
     VkQueue presentQueue;
 
     VkSwapchainKHR swapchain;
-    Array_VkImage swapChainImages;
+    VkImage *swapChainImages;
     VkFormat swapChainImageFormat;
     VkExtent2D swapChainExtent;
 
-    Array_VkImageView swapChainImageViews;
+    VkImageView *swapChainImageViews;
 
     VkRenderPass renderPass;
-    VkPipelineLayout pipelineLayout;
-    VkPipeline graphicsPipeline;
-    Array_VkFramebuffer swapchainFramebuffers;
+
+    R_VK_Pipeline pipeline;
+    
+    VkFramebuffer *swapchainFramebuffers;
 
     VkCommandPool commandPool;
-    Array(VkCommandBuffer) commandBuffers;
+    VkCommandBuffer *commandBuffers;
 
     s32 currentFrame;
 
-    Array(VkSemaphore) imageAvailableSemaphores;
-    Array(VkSemaphore) renderFinishedSemaphores;
-    Array(VkFence) inFlightFences;
+    VkSemaphore *imageAvailableSemaphores;
+    VkSemaphore *renderFinishedSemaphores;
+    VkFence *inFlightFences;
 
-    VkBuffer vertexBuffer;
-    VkDeviceMemory vertexBufferMemory;
-
-    VkBuffer indexBuffer;
-    VkDeviceMemory indexBufferMemory;
+    R_VK_Buffer vertexBuffer;
+    R_VK_Buffer indexBuffer;
 
     VkDescriptorPool descriptorPool;
 
-    Array(VkBuffer) uniformBuffers;
-    Array(VkDeviceMemory) uniformBuffersMemory;
-    Array(voidp) uniformBuffersMapped;
+    R_VK_Buffer *uniformBuffers;
 
     VkDescriptorSetLayout descriptorSetLayout;
-    Array(VkDescriptorSet) descriptorSets;
+    VkDescriptorSet *descriptorSets;
 
     // The command list stuff
 
-    usize gpuDrawCmdBufferCapacity;
-    VkBuffer drawCmdBuffers[INFLIGHT_FRAME_COUNT];
-    VkDeviceMemory drawCmdBuffersMemory[INFLIGHT_FRAME_COUNT];
-    void *drawCmdBuffersMapped[INFLIGHT_FRAME_COUNT];
+    R_VK_Buffer drawCmdBuffers[INFLIGHT_FRAME_COUNT];
+
     f32 glowDistance;
     Vector4 glowColor;
-    Array(DrawCmd) drawCmdList;
+    DrawCmd *drawCmdList;
 
     Arena fontArena;
     stbtt_fontinfo fontInfo;
     stbtt_bakedchar charData[96];
 
-    VkImage fontImage;
-    VkDeviceMemory fontImageMemory;
-    VkImageView fontImageView;
-    VkSampler fontSampler;
+    R_VK_Texture fontTexture;
 
     // Tile renderer
 
     Arena tileArena;
 
-    Array(Tile) tiles;
-    usize gpuTilesCount;
-
-    VkBuffer tileBuffers[INFLIGHT_FRAME_COUNT];
-    VkDeviceMemory tileBuffersMemory[INFLIGHT_FRAME_COUNT];
-    void *tileBuffersMapped[INFLIGHT_FRAME_COUNT];
-
-    Array(u32) tileIndices;
-    usize gpuTileIndicesCount;
-
-    VkBuffer tileIndexBuffers[INFLIGHT_FRAME_COUNT];
-    VkDeviceMemory tileIndexBuffersMemory[INFLIGHT_FRAME_COUNT];
-    void *tileIndexBuffersMapped[INFLIGHT_FRAME_COUNT];
-
+    Tile *tiles;
+    u32 *tileIndices;
     TileMetadata tileMetadata;
 
-    VkBuffer tileMetadataBuffers[INFLIGHT_FRAME_COUNT];
-    VkDeviceMemory tileMetadataBuffersMemory[INFLIGHT_FRAME_COUNT];
-    void *tileMetadataBuffersMapped[INFLIGHT_FRAME_COUNT];
+    R_VK_Buffer tileBuffers[INFLIGHT_FRAME_COUNT];
+    R_VK_Buffer tileIndexBuffers[INFLIGHT_FRAME_COUNT];
+    R_VK_Buffer tileMetadataBuffers[INFLIGHT_FRAME_COUNT];
 } vk = {0};
 
 b32 CheckValidationLayerSupport() {
@@ -367,7 +308,7 @@ SwapChainSupportDetails QuerySwapChainSupport(VkPhysicalDevice device) {
 
     if (formatCount) {
         ArraySetLength(details.formats, formatCount);
-        vkGetPhysicalDeviceSurfaceFormatsKHR(device, vk.surface, &formatCount, details.formats.data);
+        vkGetPhysicalDeviceSurfaceFormatsKHR(device, vk.surface, &formatCount, details.formats);
     }
 
     u32 presentModeCount = 0;
@@ -375,7 +316,7 @@ SwapChainSupportDetails QuerySwapChainSupport(VkPhysicalDevice device) {
 
     if (presentModeCount) {
         ArraySetLength(details.presentModes, presentModeCount);
-        vkGetPhysicalDeviceSurfacePresentModesKHR(device, vk.surface, &presentModeCount, details.presentModes.data);
+        vkGetPhysicalDeviceSurfacePresentModesKHR(device, vk.surface, &presentModeCount, details.presentModes);
     }
 
     if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device, vk.surface, &details.capabilities) != VK_SUCCESS) {
@@ -386,20 +327,21 @@ SwapChainSupportDetails QuerySwapChainSupport(VkPhysicalDevice device) {
     return details;
 }
 
-VkSurfaceFormatKHR ChooseSwapSurfaceFormat(Array_VkSurfaceFormatKHR availableFormats) {
-    for (usize i = 0; i < availableFormats.length; ++i) {
-        if (availableFormats.data[i].format == VK_FORMAT_B8G8R8A8_SRGB && availableFormats.data[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
-            return availableFormats.data[i];
+VkSurfaceFormatKHR ChooseSwapSurfaceFormat(VkSurfaceFormatKHR *availableFormats) {
+    for (usize i = 0; i < ArrayLen(availableFormats); ++i) {
+        if (availableFormats[i].format == VK_FORMAT_B8G8R8A8_SRGB && availableFormats[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+            return availableFormats[i];
         }
     }
 
-    return availableFormats.data[0];
+    return availableFormats[0];
 }
 
-VkPresentModeKHR ChooseSwapPresentMode(Array_VkPresentModeKHR presentModes) {
-    for (usize i = 0; i < presentModes.length; ++i) {
-        if (presentModes.data[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
-            return presentModes.data[i];
+VkPresentModeKHR ChooseSwapPresentMode(VkPresentModeKHR *presentModes) {
+    //return VK_PRESENT_MODE_IMMEDIATE_KHR; // NOTE: This disables vsync
+    for (usize i = 0; i < ArrayLen(presentModes); ++i) {
+        if (presentModes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
+            return presentModes[i];
         }
     }
 
@@ -439,7 +381,7 @@ b32 VKIsDeviceSuitable(VkPhysicalDevice device) {
     b32 swapChainAdequate = false;
     if (extensionsSupported) {
         SwapChainSupportDetails swapChainSupport = QuerySwapChainSupport(device);
-        swapChainAdequate = swapChainSupport.formats.length && swapChainSupport.presentModes.length;
+        swapChainAdequate = ArrayLen(swapChainSupport.formats) && ArrayLen(swapChainSupport.presentModes);
 
         ArrayFree(swapChainSupport.formats);
         ArrayFree(swapChainSupport.presentModes);
@@ -449,7 +391,7 @@ b32 VKIsDeviceSuitable(VkPhysicalDevice device) {
     return deviceProperties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU && deviceFeatures.geometryShader && deviceFeatures.samplerAnisotropy;
 }
 
-VkShaderModule CreateShaderModule(u8 *code, usize codeSize) {
+VkShaderModule CreateShaderModule(VkDevice device, u8 *code, usize codeSize) {
     VkShaderModuleCreateInfo createInfo = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
         .codeSize = codeSize,
@@ -457,7 +399,7 @@ VkShaderModule CreateShaderModule(u8 *code, usize codeSize) {
     };
 
     VkShaderModule shaderModule;
-    if (vkCreateShaderModule(vk.device, &createInfo, NULL, &shaderModule) != VK_SUCCESS) {
+    if (vkCreateShaderModule(device, &createInfo, NULL, &shaderModule) != VK_SUCCESS) {
         printf("Failed to create shader module\n");
         DebugBreak();
     }
@@ -482,7 +424,7 @@ void RecordCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
     VkRenderPassBeginInfo renderPassInfo = {
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
         .renderPass = vk.renderPass,
-        .framebuffer = vk.swapchainFramebuffers.data[imageIndex],
+        .framebuffer = vk.swapchainFramebuffers[imageIndex],
 
         .renderArea.offset = { 0, 0 },
         .renderArea.extent = vk.swapChainExtent,
@@ -493,13 +435,13 @@ void RecordCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
 
     vkCmdBeginRenderPass(cmdBuffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
 
-    vkCmdBindPipeline(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.graphicsPipeline);
+    vkCmdBindPipeline(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline.pipeline);
 
-    VkBuffer vertexBuffers[] = {vk.vertexBuffer};
+    VkBuffer vertexBuffers[] = {vk.vertexBuffer.buffer};
     VkDeviceSize offsets[] = {0};
     vkCmdBindVertexBuffers(cmdBuffer, 0, 1, vertexBuffers, offsets);
 
-    vkCmdBindIndexBuffer(cmdBuffer, vk.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdBindIndexBuffer(cmdBuffer, vk.indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
 
     VkViewport viewport = {
         .x = 0,
@@ -519,8 +461,8 @@ void RecordCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
 
     vkCmdSetScissor(cmdBuffer, 0, 1, &scissor);
 
-    VkDescriptorSet sets[] = {vk.descriptorSets.data[vk.currentFrame]};
-    vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipelineLayout, 0, ArrayCount(sets), sets, 0, NULL);
+    VkDescriptorSet sets[] = {vk.descriptorSets[vk.currentFrame]};
+    vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline.pipelineLayout, 0, ArrayCount(sets), sets, 0, NULL);
 
     vkCmdDrawIndexed(cmdBuffer, ArrayCount(indexBuffer), 1, 0, 0, 0);
 
@@ -583,7 +525,7 @@ void CreateSwapchain() {
     vk.swapChainExtent = extent;
 }
 
-VkImageView CreateImageView(VkImage image, VkFormat format) {
+static VkImageView CreateImageView(VkImage image, VkFormat format) {
     VkImageView imageView;
 
     VkImageViewCreateInfo createInfo = {
@@ -612,21 +554,21 @@ void CreateImageViews() {
     u32 imageCount = 0;
     vkGetSwapchainImagesKHR(vk.device, vk.swapchain, &imageCount, NULL);
     ArraySetLength(vk.swapChainImages, imageCount);
-    vkGetSwapchainImagesKHR(vk.device, vk.swapchain, &imageCount, vk.swapChainImages.data);
+    vkGetSwapchainImagesKHR(vk.device, vk.swapchain, &imageCount, vk.swapChainImages);
 
-    ArraySetLength(vk.swapChainImageViews, vk.swapChainImages.length);
+    ArraySetLength(vk.swapChainImageViews, ArrayLen(vk.swapChainImages));
 
-    for (usize i = 0; i < vk.swapChainImages.length; ++i) {
-        vk.swapChainImageViews.data[i] = CreateImageView(vk.swapChainImages.data[i], vk.swapChainImageFormat);
+    for (usize i = 0; i < ArrayLen(vk.swapChainImages); ++i) {
+        vk.swapChainImageViews[i] = CreateImageView(vk.swapChainImages[i], vk.swapChainImageFormat);
     }
 }
 
 void CreateFramebuffers() {
-    ArraySetLength(vk.swapchainFramebuffers, vk.swapChainImageViews.length);
+    ArraySetLength(vk.swapchainFramebuffers, ArrayLen(vk.swapChainImageViews));
 
-    for (usize i = 0; i < vk.swapChainImageViews.length; ++i) {
+    for (usize i = 0; i < ArrayLen(vk.swapChainImageViews); ++i) {
         VkImageView attachments[] = {
-            vk.swapChainImageViews.data[i],
+            vk.swapChainImageViews[i],
         };
 
         VkFramebufferCreateInfo framebufferInfo = {
@@ -639,7 +581,7 @@ void CreateFramebuffers() {
             .layers = 1,
         };
 
-        if (vkCreateFramebuffer(vk.device, &framebufferInfo, NULL, &vk.swapchainFramebuffers.data[i]) != VK_SUCCESS) {
+        if (vkCreateFramebuffer(vk.device, &framebufferInfo, NULL, &vk.swapchainFramebuffers[i]) != VK_SUCCESS) {
             printf("Failed to create framebuffer!\n");
             DebugBreak();
         }
@@ -647,12 +589,12 @@ void CreateFramebuffers() {
 }
 
 void CleanupSwapchain() {
-    for (usize i = 0; i < vk.swapchainFramebuffers.length; ++i) {
-        vkDestroyFramebuffer(vk.device, vk.swapchainFramebuffers.data[i], NULL);
+    for (usize i = 0; i < ArrayLen(vk.swapchainFramebuffers); ++i) {
+        vkDestroyFramebuffer(vk.device, vk.swapchainFramebuffers[i], NULL);
     }
 
-    for (usize i = 0; i < vk.swapChainImageViews.length; ++i) {
-        vkDestroyImageView(vk.device, vk.swapChainImageViews.data[i], NULL);
+    for (usize i = 0; i < ArrayLen(vk.swapChainImageViews); ++i) {
+        vkDestroyImageView(vk.device, vk.swapChainImageViews[i], NULL);
     }
 
     vkDestroySwapchainKHR(vk.device, vk.swapchain, NULL);
@@ -735,15 +677,22 @@ void CreateDescriptorSetLayout() {
     }
 }
 
-void CreatePipeline() {
+void R_DestroyPipeline(R_VK_Pipeline pipeline) {
+    vkDestroyPipeline(pipeline.device, pipeline.pipeline, NULL);
+    vkDestroyPipelineLayout(pipeline.device, pipeline.pipelineLayout, NULL);
+}
+
+void R_CreatePipeline(VkDevice device, R_VK_Pipeline *pipeline, VkRenderPass renderPass, int subpass) {
+    pipeline->device = device;
+                           
     usize vertShaderCodeSize = 0;
-    u8 *vertShaderCode = LoadFile(&scratchSpace, "vert.spv", &vertShaderCodeSize);
+    u8 *vertShaderCode = LoadFile(&scratchSpace, pipeline->vertexPath, &vertShaderCodeSize);
 
     usize fragShaderCodeSize = 0;
-    u8 *fragShaderCode = LoadFile(&scratchSpace, "frag.spv", &fragShaderCodeSize);
+    u8 *fragShaderCode = LoadFile(&scratchSpace, pipeline->fragmentPath, &fragShaderCodeSize);
 
-    VkShaderModule vertShaderModule = CreateShaderModule(vertShaderCode, vertShaderCodeSize);
-    VkShaderModule fragShaderModule = CreateShaderModule(fragShaderCode, fragShaderCodeSize);
+    VkShaderModule vertShaderModule = CreateShaderModule(device, vertShaderCode, vertShaderCodeSize);
+    VkShaderModule fragShaderModule = CreateShaderModule(device, fragShaderCode, fragShaderCodeSize);
 
     VkPipelineShaderStageCreateInfo vertShaderStageInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -807,20 +756,6 @@ void CreatePipeline() {
         .primitiveRestartEnable = VK_FALSE,
     };
 
-    // VkViewport viewport = {
-    //     .x = 0,
-    //     .y = 0,
-    //     .width = vk.swapChainExtent.width,
-    //     .height = vk.swapChainExtent.height,
-    //     .minDepth = 0.0f,
-    //     .maxDepth = 1.0f,
-    // };
-
-    // VkRect2D scissor = {
-    //     .offset = {0, 0},
-    //     .extent = vk.swapChainExtent,
-    // };
-
     VkPipelineViewportStateCreateInfo viewportStateInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
         .viewportCount = 1,
@@ -862,8 +797,7 @@ void CreatePipeline() {
         .pAttachments = &colorBlendAttachment,
     };
 
-    // VkDescriptorSetLayout setLayouts[] = {vk.descriptorSetLayout, vk.drawCmdDescriptorSetLayout};
-    VkDescriptorSetLayout setLayouts[] = {vk.descriptorSetLayout};
+    VkDescriptorSetLayout setLayouts[] = {pipeline->descriptorSetLayout};
 
     VkPipelineLayoutCreateInfo pipelineLayoutInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
@@ -873,7 +807,7 @@ void CreatePipeline() {
         .pPushConstantRanges = NULL,
     };
 
-    if (vkCreatePipelineLayout(vk.device, &pipelineLayoutInfo, NULL, &vk.pipelineLayout) != VK_SUCCESS) {
+    if (vkCreatePipelineLayout(device, &pipelineLayoutInfo, NULL, &pipeline->pipelineLayout) != VK_SUCCESS) {
         printf("Failed to create pipeline layout!\n");
         DebugBreak();
     }
@@ -891,20 +825,30 @@ void CreatePipeline() {
         .pColorBlendState = &colorBlendingInfo,
         .pDynamicState = &dynamicState,
 
-        .layout = vk.pipelineLayout,
-        .renderPass = vk.renderPass,
-        .subpass = 0,
+        .layout = pipeline->pipelineLayout,
+        .renderPass = renderPass,
+        .subpass = subpass,
         .basePipelineHandle = VK_NULL_HANDLE,
         .basePipelineIndex = -1,
     };
 
-    if (vkCreateGraphicsPipelines(vk.device, VK_NULL_HANDLE, 1, &pipelineInfo, NULL, &vk.graphicsPipeline) != VK_SUCCESS) {
+    if (vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, NULL, &pipeline->pipeline) != VK_SUCCESS) {
         printf("Failed to create graphics pipeline\n");
         DebugBreak();
     }
 
-    vkDestroyShaderModule(vk.device, vertShaderModule, NULL);
-    vkDestroyShaderModule(vk.device, fragShaderModule, NULL);
+    vkDestroyShaderModule(device, vertShaderModule, NULL);
+    vkDestroyShaderModule(device, fragShaderModule, NULL);
+}
+
+void CreatePipeline() {
+    vk.pipeline.vertexPath = "vert.spv";
+    vk.pipeline.fragmentPath = "frag.spv";
+
+    vk.pipeline.descriptorSetLayout = vk.descriptorSetLayout;
+    vk.pipeline.descriptorSets = vk.descriptorSets;
+
+    R_CreatePipeline(vk.device, &vk.pipeline, vk.renderPass, 0);
 }
 
 void CreateInstance() {
@@ -1110,10 +1054,10 @@ void CreateCommandBuffers() {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
         .commandPool = vk.commandPool,
         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-        .commandBufferCount = vk.commandBuffers.length,
+        .commandBufferCount = ArrayLen(vk.commandBuffers),
     };
 
-    if (vkAllocateCommandBuffers(vk.device, &allocInfo, vk.commandBuffers.data) != VK_SUCCESS) {
+    if (vkAllocateCommandBuffers(vk.device, &allocInfo, vk.commandBuffers) != VK_SUCCESS) {
         printf("Failed to allocate command buffer!\n");
         DebugBreak();
     }
@@ -1134,9 +1078,9 @@ void CreateSyncObjects() {
     ArraySetLength(vk.inFlightFences, INFLIGHT_FRAME_COUNT);
 
     for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-        if (vkCreateSemaphore(vk.device, &semaphoreInfo, NULL, &vk.imageAvailableSemaphores.data[i]) != VK_SUCCESS 
-            || vkCreateSemaphore(vk.device, &semaphoreInfo, NULL, &vk.renderFinishedSemaphores.data[i]) != VK_SUCCESS 
-            || vkCreateFence(vk.device, &fenceInfo, NULL, &vk.inFlightFences.data[i]) != VK_SUCCESS) {
+        if (vkCreateSemaphore(vk.device, &semaphoreInfo, NULL, &vk.imageAvailableSemaphores[i]) != VK_SUCCESS 
+            || vkCreateSemaphore(vk.device, &semaphoreInfo, NULL, &vk.renderFinishedSemaphores[i]) != VK_SUCCESS 
+            || vkCreateFence(vk.device, &fenceInfo, NULL, &vk.inFlightFences[i]) != VK_SUCCESS) {
             printf("Failed to create semaphores\n");
             DebugBreak();
         }
@@ -1159,67 +1103,62 @@ u32 FindMemoryType(u32 typeFilter, VkMemoryPropertyFlags properties) {
     return 0;
 }
 
-void CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer *buffer, VkDeviceMemory *memory) {
+void R_CreateBuffer( VkDevice device, R_VK_Buffer *buffer, b32 map ) {
+    buffer->device = device;
+
     VkBufferCreateInfo bufferInfo = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .size = size,
-        .usage = usage,
+        .size = buffer->size,
+        .usage = buffer->usage,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
     };
 
-    if (vkCreateBuffer(vk.device, &bufferInfo, NULL, buffer) != VK_SUCCESS) {
+    if (vkCreateBuffer(device, &bufferInfo, NULL, &buffer->buffer) != VK_SUCCESS) {
         printf("Failed to create buffer\n");
         DebugBreak();
     }
 
     VkMemoryRequirements memRequirements;
-    vkGetBufferMemoryRequirements(vk.device, *buffer, &memRequirements);
+    vkGetBufferMemoryRequirements(device, buffer->buffer, &memRequirements);
 
     VkMemoryAllocateInfo allocInfo = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         .allocationSize = memRequirements.size,
-        .memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, properties),
+        .memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, buffer->properties),
     };
 
-    if (vkAllocateMemory(vk.device, &allocInfo, NULL, memory) != VK_SUCCESS) {
+    if (vkAllocateMemory(device, &allocInfo, NULL, &buffer->memory) != VK_SUCCESS) {
         printf("Failed to allocate buffer memory!\n");
         DebugBreak();
     }
 
-    vkBindBufferMemory(vk.device, *buffer, *memory, 0);
+    vkBindBufferMemory(device, buffer->buffer, buffer->memory, 0);
+
+    if (map) {
+        vkMapMemory(device, buffer->memory, 0, buffer->size, 0, &buffer->mapped);
+    } else {
+        buffer->mapped = NULL;
+    }
 }
 
-void ReallocBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer *buffer, VkDeviceMemory *memory) {
-    vkDestroyBuffer(vk.device, *buffer, NULL);
-    vkFreeMemory(vk.device, *memory, NULL);
-
-    VkBufferCreateInfo bufferInfo = {
-        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .size = size,
-        .usage = usage,
-        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-    };
-
-    if (vkCreateBuffer(vk.device, &bufferInfo, NULL, buffer) != VK_SUCCESS) {
-        printf("Failed to create buffer\n");
-        DebugBreak();
+void R_UnmapBuffer(R_VK_Buffer *buffer) {
+    if (buffer->mapped) {
+        vkUnmapMemory(buffer->device, buffer->memory);
+        buffer->mapped = NULL;
     }
+}
 
-    VkMemoryRequirements memRequirements;
-    vkGetBufferMemoryRequirements(vk.device, *buffer, &memRequirements);
+void R_DestroyBuffer(R_VK_Buffer buffer) {
+    R_UnmapBuffer(&buffer);
 
-    VkMemoryAllocateInfo allocInfo = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = memRequirements.size,
-        .memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, properties),
-    };
+    vkDestroyBuffer(buffer.device, buffer.buffer, NULL);
+    vkFreeMemory(buffer.device, buffer.memory, NULL);
+}
 
-    if (vkAllocateMemory(vk.device, &allocInfo, NULL, memory) != VK_SUCCESS) {
-        printf("Failed to allocate buffer memory!\n");
-        DebugBreak();
-    }
-
-    vkBindBufferMemory(vk.device, *buffer, *memory, 0);
+void R_ReallocBuffer(R_VK_Buffer *buffer) {
+    b32 wasMapped = !buffer->mapped;
+    R_DestroyBuffer(*buffer);
+    R_CreateBuffer(buffer->device, buffer, wasMapped);
 }
 
 VkCommandBuffer BeginSingleTimeCommands() { // TODO: Change this
@@ -1258,7 +1197,7 @@ void EndSingleTimeCommands(VkCommandBuffer commandBuffer) { // TODO: Change this
     vkFreeCommandBuffers(vk.device, vk.commandPool, 1, &commandBuffer);
 }
 
-void CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size) {
+void R_CopyBuffer(R_VK_Buffer src, R_VK_Buffer dst, size_t size) {
     VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
 
     VkBufferCopy copyRegion = {
@@ -1266,70 +1205,74 @@ void CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size) {
         .dstOffset = 0,
         .size = size,
     };
-    vkCmdCopyBuffer(commandBuffer, srcBuffer, dstBuffer, 1, &copyRegion);
+    vkCmdCopyBuffer(commandBuffer, src.buffer, dst.buffer, 1, &copyRegion);
 
-    EndSingleTimeCommands(commandBuffer);
+    EndSingleTimeCommands(commandBuffer);    
 }
 
 void CreateVertexBuffer() { // NOTE: Idk
     VkDeviceSize bufferSize = sizeof(vertexBuffer);
 
-    VkBuffer stagingBuffer;
-    VkDeviceMemory stagingBufferMemory;
-    CreateBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &stagingBuffer, &stagingBufferMemory);
+    R_VK_Buffer stagingBuffer = {0};
+    stagingBuffer.size = sizeof(vertexBuffer);
+    stagingBuffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    stagingBuffer.properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    R_CreateBuffer(vk.device, &stagingBuffer, true);
 
-    void *data;
-    vkMapMemory(vk.device, stagingBufferMemory, 0, bufferSize, 0, &data);
-    MemoryCopy(vertexBuffer, data, sizeof(vertexBuffer));
-    vkUnmapMemory(vk.device, stagingBufferMemory);
+    MemoryCopy(vertexBuffer, stagingBuffer.mapped, sizeof(vertexBuffer));
+    R_UnmapBuffer(&stagingBuffer);
 
-    CreateBuffer(bufferSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &vk.vertexBuffer, &vk.vertexBufferMemory);
+    vk.vertexBuffer.size = sizeof(vertexBuffer);
+    vk.vertexBuffer.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    vk.vertexBuffer.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    R_CreateBuffer(vk.device, &vk.vertexBuffer, false);
 
-    CopyBuffer(stagingBuffer, vk.vertexBuffer, bufferSize);
+    R_CopyBuffer(stagingBuffer, vk.vertexBuffer, bufferSize);
 
-    vkDestroyBuffer(vk.device, stagingBuffer, NULL);
-    vkFreeMemory(vk.device, stagingBufferMemory, NULL);
+    R_DestroyBuffer(stagingBuffer);
 }
 
 void CreateIndexBuffer() { // NOTE: Idk
     VkDeviceSize bufferSize = sizeof(indexBuffer);
 
-    VkBuffer stagingBuffer;
-    VkDeviceMemory stagingBufferMemory;
-    CreateBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &stagingBuffer, &stagingBufferMemory);
+    R_VK_Buffer stagingBuffer = {0};
+    stagingBuffer.size = sizeof(indexBuffer);
+    stagingBuffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    stagingBuffer.properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    R_CreateBuffer(vk.device, &stagingBuffer, true);
 
-    void *data;
-    vkMapMemory(vk.device, stagingBufferMemory, 0, bufferSize, 0, &data);
-    MemoryCopy(indexBuffer, data, sizeof(indexBuffer));
-    vkUnmapMemory(vk.device, stagingBufferMemory);
+    MemoryCopy(indexBuffer, stagingBuffer.mapped, sizeof(indexBuffer));
+    R_UnmapBuffer(&stagingBuffer);
+    
+    vk.indexBuffer.size = sizeof(indexBuffer);
+    vk.indexBuffer.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+    vk.indexBuffer.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    R_CreateBuffer(vk.device, &vk.indexBuffer, false);
 
-    CreateBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &vk.indexBuffer, &vk.indexBufferMemory);
+    R_CopyBuffer(stagingBuffer, vk.indexBuffer, bufferSize);
 
-    CopyBuffer(stagingBuffer, vk.indexBuffer, bufferSize);
-
-    vkDestroyBuffer(vk.device, stagingBuffer, NULL);
-    vkFreeMemory(vk.device, stagingBufferMemory, NULL);
+    R_DestroyBuffer(stagingBuffer);
 }
 
-void CreateUniformBuffers() { // TODO: Change
+void CreateUniformBuffers() {
     VkDeviceSize bufferSize = sizeof(Vector2);
 
     ArraySetLength(vk.uniformBuffers, INFLIGHT_FRAME_COUNT);
-    ArraySetLength(vk.uniformBuffersMemory, INFLIGHT_FRAME_COUNT);
-    ArraySetLength(vk.uniformBuffersMapped, INFLIGHT_FRAME_COUNT);
 
     for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-        CreateBuffer(bufferSize, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.uniformBuffers.data[i], &vk.uniformBuffersMemory.data[i]);
-        vkMapMemory(vk.device, vk.uniformBuffersMemory.data[i], 0, bufferSize, 0, &vk.uniformBuffersMapped.data[i]);
+        vk.uniformBuffers[i].size = bufferSize;
+        vk.uniformBuffers[i].usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+        vk.uniformBuffers[i].properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        R_CreateBuffer(vk.device, &vk.uniformBuffers[i], true);
     }
 
-    vk.gpuDrawCmdBufferCapacity = MAX_COMMAND_COUNT;
-
-    bufferSize = sizeof(DrawCmd)*vk.gpuDrawCmdBufferCapacity;
+    bufferSize = sizeof(DrawCmd)*MAX_COMMAND_COUNT;
 
     for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-        CreateBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.drawCmdBuffers[i], &vk.drawCmdBuffersMemory[i]);
-        vkMapMemory(vk.device, vk.drawCmdBuffersMemory[i], 0, bufferSize, 0, &vk.drawCmdBuffersMapped[i]);
+        vk.drawCmdBuffers[i].size = bufferSize;
+        vk.drawCmdBuffers[i].usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        vk.drawCmdBuffers[i].properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        R_CreateBuffer(vk.device, &vk.drawCmdBuffers[i], true);
     }
 
     // Some reasonable defaults for the tile buffers, they may change(grow) during runtime
@@ -1341,31 +1284,34 @@ void CreateUniformBuffers() { // TODO: Change
     usize strideH = (usize)Ceil((f32)height/(f32)TILE_SIZE);
 
     ArraySetLength(vk.tiles, strideH*strideW);
-    vk.tiles.length = 0;
-    vk.gpuTilesCount = strideH*strideW;
-    
-    ArraySetLength(vk.tileIndices, vk.gpuTilesCount*INITIAL_TILE_CAP);
-    vk.tileIndices.length = 0;
-    vk.gpuTileIndicesCount = vk.gpuTilesCount*INITIAL_TILE_CAP;
+    ArraySetLength(vk.tileIndices, ArrayLen(vk.tiles)*INITIAL_TILE_CAP);
 
-    printf("%lu %lu\n", vk.gpuTilesCount, vk.gpuTileIndicesCount);
+    ArraySetLength(vk.tiles, 0);
+    ArraySetLength(vk.tileIndices, 0);
 
-    bufferSize = sizeof(Tile) * vk.gpuTilesCount;
+    bufferSize = sizeof(Tile) * ArrayCap(vk.tiles);
+    printf("%llu\n", bufferSize);
     for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-        CreateBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.tileBuffers[i], &vk.tileBuffersMemory[i]);
-        vkMapMemory(vk.device, vk.tileBuffersMemory[i], 0, bufferSize, 0, &vk.tileBuffersMapped[i]);
+        vk.tileBuffers[i].size = bufferSize;
+        vk.tileBuffers[i].usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        vk.tileBuffers[i].properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        R_CreateBuffer(vk.device, &vk.tileBuffers[i], true);
     }
 
-    bufferSize = sizeof(u32) * vk.gpuTileIndicesCount;
+    bufferSize = sizeof(u32) * ArrayCap(vk.tileIndices);
     for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-        CreateBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.tileIndexBuffers[i], &vk.tileIndexBuffersMemory[i]);
-        vkMapMemory(vk.device, vk.tileIndexBuffersMemory[i], 0, bufferSize, 0, &vk.tileIndexBuffersMapped[i]);
+        vk.tileIndexBuffers[i].size = bufferSize;
+        vk.tileIndexBuffers[i].usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        vk.tileIndexBuffers[i].properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        R_CreateBuffer(vk.device, &vk.tileIndexBuffers[i], true);
     }
 
     bufferSize = sizeof(TileMetadata);
     for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-        CreateBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.tileMetadataBuffers[i], &vk.tileMetadataBuffersMemory[i]);
-        vkMapMemory(vk.device, vk.tileMetadataBuffersMemory[i], 0, bufferSize, 0, &vk.tileMetadataBuffersMapped[i]);
+        vk.tileMetadataBuffers[i].size = bufferSize;
+        vk.tileMetadataBuffers[i].usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        vk.tileMetadataBuffers[i].properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        R_CreateBuffer(vk.device, &vk.tileMetadataBuffers[i], true);
     }
 }
 
@@ -1407,46 +1353,46 @@ void CreateDescriptorPool() { // TODO: Change, will be handled differently
 
 void UpdateDescriptorSets(u32 frame) { // NOTE: This will also change, become more generic
     VkDescriptorBufferInfo bufferInfo = {
-        .buffer = vk.uniformBuffers.data[frame],
+        .buffer = vk.uniformBuffers[frame].buffer,
         .offset = 0,
         .range = sizeof(Vector2),
     };
 
     VkDescriptorBufferInfo drawCmdListBufferInfo = {
-        .buffer = vk.drawCmdBuffers[frame],
+        .buffer = vk.drawCmdBuffers[frame].buffer,
         .offset = 0,
-        .range = sizeof(DrawCmd)*vk.gpuDrawCmdBufferCapacity,
+        .range = vk.drawCmdBuffers[frame].size,
     };
 
     VkDescriptorBufferInfo tileBufferInfo = {
-        .buffer = vk.tileBuffers[frame],
+        .buffer = vk.tileBuffers[frame].buffer,
         .offset = 0,
-        .range = sizeof(Tile)*vk.gpuTilesCount,
+        .range = vk.tileBuffers[frame].size,
     };
 
     VkDescriptorBufferInfo tileIndexBufferInfo = {
-        .buffer = vk.tileIndexBuffers[frame],
+        .buffer = vk.tileIndexBuffers[frame].buffer,
         .offset = 0,
-        .range = sizeof(u32)*vk.gpuTileIndicesCount,
+        .range = vk.tileIndexBuffers[frame].size,
     };
 
 
     VkDescriptorBufferInfo tileMetadataBufferInfo = {
-        .buffer = vk.tileMetadataBuffers[frame],
+        .buffer = vk.tileMetadataBuffers[frame].buffer,
         .offset = 0,
-        .range = sizeof(TileMetadata),
+        .range = vk.tileMetadataBuffers[frame].size,
     };
 
     VkDescriptorImageInfo fontInfo = {
         .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        .imageView = vk.fontImageView,
-        .sampler = vk.fontSampler,
+        .imageView = vk.fontTexture.buffer.view,
+        .sampler = vk.fontTexture.sampler,
     };
 
     VkWriteDescriptorSet descWrite[] = {
         {
             .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = vk.descriptorSets.data[frame],
+            .dstSet = vk.descriptorSets[frame],
             .dstBinding = 0,
             .dstArrayElement = 0,
             .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
@@ -1457,7 +1403,7 @@ void UpdateDescriptorSets(u32 frame) { // NOTE: This will also change, become mo
         },
         {
             .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = vk.descriptorSets.data[frame],
+            .dstSet = vk.descriptorSets[frame],
             .dstBinding = 1,
             .dstArrayElement = 0,
             .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
@@ -1468,7 +1414,7 @@ void UpdateDescriptorSets(u32 frame) { // NOTE: This will also change, become mo
         },
         {
             .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = vk.descriptorSets.data[frame],
+            .dstSet = vk.descriptorSets[frame],
             .dstBinding = 4,
             .dstArrayElement = 0,
             .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
@@ -1479,7 +1425,7 @@ void UpdateDescriptorSets(u32 frame) { // NOTE: This will also change, become mo
         },
         {
             .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = vk.descriptorSets.data[frame],
+            .dstSet = vk.descriptorSets[frame],
             .dstBinding = 5,
             .dstArrayElement = 0,
             .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
@@ -1490,7 +1436,7 @@ void UpdateDescriptorSets(u32 frame) { // NOTE: This will also change, become mo
         },
         {
             .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = vk.descriptorSets.data[frame],
+            .dstSet = vk.descriptorSets[frame],
             .dstBinding = 3,
             .dstArrayElement = 0,
             .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
@@ -1501,7 +1447,7 @@ void UpdateDescriptorSets(u32 frame) { // NOTE: This will also change, become mo
         },
         {
             .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = vk.descriptorSets.data[frame],
+            .dstSet = vk.descriptorSets[frame],
             .dstBinding = 2,
             .dstArrayElement = 0,
             .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -1525,7 +1471,7 @@ void CreateDescriptorSets() { // TODO: This will also change
         };
 
         ArraySetLength(vk.descriptorSets, INFLIGHT_FRAME_COUNT);
-        if (vkAllocateDescriptorSets(vk.device, &allocInfo, vk.descriptorSets.data) != VK_SUCCESS) {
+        if (vkAllocateDescriptorSets(vk.device, &allocInfo, vk.descriptorSets) != VK_SUCCESS) {
             printf("Failed to allocate descriptor sets!\n");
             DebugBreak();
         }
@@ -1536,55 +1482,78 @@ void CreateDescriptorSets() { // TODO: This will also change
     }
 }
 
-void CreateImage(u32 width, u32 height, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VkMemoryPropertyFlags properties, VkImage *image, VkDeviceMemory *imageMemory) { // NOTE: Not as complete as i would like
+void R_CreateImageBuffer(VkDevice device, R_VK_ImageBuffer *imageBuffer) {
+    imageBuffer->device = device;
+
     VkImageCreateInfo imageInfo = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D,
-        .extent.width = width,
-        .extent.height = height,
+        .extent.width = imageBuffer->width,
+        .extent.height = imageBuffer->height,
         .extent.depth = 1,
         .mipLevels = 1,
         .arrayLayers = 1,
-        .format = format,
-        .tiling = tiling,
+        .format = imageBuffer->format,
+        .tiling = imageBuffer->tiling,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-        .usage = usage,
+        .usage = imageBuffer->usage,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .samples = 1,
     };
 
-    if (vkCreateImage(vk.device, &imageInfo, NULL, image) != VK_SUCCESS) {
+    if (vkCreateImage(device, &imageInfo, NULL, &imageBuffer->image) != VK_SUCCESS) {
         printf("Failed to create font image\n");
         DebugBreak();
     }
 
     VkMemoryRequirements memRequirements;
-    vkGetImageMemoryRequirements(vk.device, vk.fontImage, &memRequirements);
+    vkGetImageMemoryRequirements(device, imageBuffer->image, &memRequirements);
 
     VkMemoryAllocateInfo allocInfo = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         .allocationSize = memRequirements.size,
-        .memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, properties),
+        .memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, imageBuffer->properties),
     };
 
-    if (vkAllocateMemory(vk.device, &allocInfo, NULL, imageMemory) != VK_SUCCESS) {
+    if (vkAllocateMemory(device, &allocInfo, NULL, &imageBuffer->memory) != VK_SUCCESS) {
         printf("Failed to allocate font image memory\n");
         DebugBreak();
     }
 
-    vkBindImageMemory(vk.device, *image, *imageMemory, 0);
+    vkBindImageMemory(vk.device, imageBuffer->image, imageBuffer->memory, 0);
+
+    VkImageViewCreateInfo createInfo = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = imageBuffer->image,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .format = imageBuffer->format,
+        .subresourceRange = {
+            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+            .baseMipLevel = 0,
+            .levelCount = 1,
+            .baseArrayLayer = 0,
+            .layerCount = 1,
+        },
+    };
+
+    if (vkCreateImageView(device, &createInfo, NULL, &imageBuffer->view) != VK_SUCCESS) {
+        printf("Failed to create font image view\n");
+        DebugBreak();
+    }
+
+    imageBuffer->layout = VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
-void TransitionImageLayout(VkImage image, VkFormat format, VkImageLayout oldLayout, VkImageLayout newLayout) {
+void R_TransitionImageBufferLayout(R_VK_ImageBuffer *imageBuffer, VkImageLayout layout) {
     VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
 
     VkImageMemoryBarrier barrier = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-        .oldLayout = oldLayout,
-        .newLayout = newLayout,
+        .oldLayout = imageBuffer->layout,
+        .newLayout = layout,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = image,
+        .image = imageBuffer->image,
         .subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
         .subresourceRange.baseMipLevel = 0,
         .subresourceRange.levelCount = 1,
@@ -1597,13 +1566,13 @@ void TransitionImageLayout(VkImage image, VkFormat format, VkImageLayout oldLayo
     VkPipelineStageFlags srcStage = {0};
     VkPipelineStageFlags dstStage = {0};
 
-    if (oldLayout == VK_IMAGE_LAYOUT_UNDEFINED && newLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
+    if (imageBuffer->layout == VK_IMAGE_LAYOUT_UNDEFINED && layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
         barrier.srcAccessMask = 0;
         barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 
         srcStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
         dstStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
-    } else if (oldLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL && newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+    } else if (imageBuffer->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL && layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
         barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 
@@ -1617,9 +1586,11 @@ void TransitionImageLayout(VkImage image, VkFormat format, VkImageLayout oldLayo
     vkCmdPipelineBarrier(commandBuffer, srcStage, dstStage, 0, 0, NULL, 0, NULL, 1, &barrier);
 
     EndSingleTimeCommands(commandBuffer);
+    
+    imageBuffer->layout = layout;
 }
 
-void CopyBufferToImage(VkBuffer buffer, VkImage image, u32 width, u32 height) {
+void R_CopyBufferToImageBuffer(R_VK_Buffer buffer, R_VK_ImageBuffer imageBuffer) {
     VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
 
     VkBufferImageCopy region = {
@@ -1634,57 +1605,41 @@ void CopyBufferToImage(VkBuffer buffer, VkImage image, u32 width, u32 height) {
         },
         .imageOffset = { 0, 0, 0 },
         .imageExtent = {
-            width,
-            height,
+            imageBuffer.width,
+            imageBuffer.height,
             1
         },
     };
 
-    vkCmdCopyBufferToImage(commandBuffer, buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    vkCmdCopyBufferToImage(commandBuffer, buffer.buffer, imageBuffer.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
     EndSingleTimeCommands(commandBuffer);
 }
 
-void CreateTextureImage() { // NOTE: Will be changed, cause font atlas will be geneated based on the glyph cache
-    usize fontFileSize = 0;
-    u8 *fontFile = LoadFile(&vk.fontArena, "JetBrainsMono-Regular.ttf", &fontFileSize);
+// You must set the buffer format, tiling, usage, props and width and height in the texture before creation
+void R_CreateTexture(VkDevice device, R_VK_Texture *texture, void *bitmap, size_t pixelSize) {
+    texture->device = device;
 
-    stbtt_InitFont(&vk.fontInfo, fontFile, stbtt_GetFontOffsetForIndex(fontFile, 0));
+    R_VK_Buffer stagingBuffer;
+    stagingBuffer.size = texture->buffer.width * texture->buffer.height * pixelSize;
+    stagingBuffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    stagingBuffer.properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    R_CreateBuffer(device, &stagingBuffer, true);
 
-    u8 *bitmap = ArenaAlloc(&scratchSpace, 512*512);
+    memcpy(stagingBuffer.mapped, bitmap, stagingBuffer.size);
+    
+    R_CreateImageBuffer(device, &texture->buffer);
 
-    stbtt_BakeFontBitmap(fontFile, 0, BAKED_FONT_HEIGHT, bitmap, 512, 512, 32, 96, vk.charData);
+    R_TransitionImageBufferLayout(&texture->buffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    R_CopyBufferToImageBuffer(stagingBuffer, texture->buffer);
+    R_TransitionImageBufferLayout(&texture->buffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-    VkDeviceSize bitmapSize = 512*512;
+    R_DestroyBuffer(stagingBuffer);
 
-    VkBuffer stagingBuffer;
-    VkDeviceMemory stagingBufferMemory;
-
-    CreateBuffer(bitmapSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &stagingBuffer, &stagingBufferMemory);
-
-    void *data;
-    vkMapMemory(vk.device, stagingBufferMemory, 0, bitmapSize, 0, &data);
-    MemoryCopy(bitmap, data, bitmapSize);
-    vkUnmapMemory(vk.device, stagingBufferMemory);
-
-    CreateImage(512, 512, VK_FORMAT_R8_SRGB, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &vk.fontImage, &vk.fontImageMemory);
-
-    TransitionImageLayout(vk.fontImage, VK_FORMAT_R8_SRGB, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    CopyBufferToImage(stagingBuffer, vk.fontImage, 512, 512);
-    TransitionImageLayout(vk.fontImage, VK_FORMAT_R8_SRGB, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
-    vkDestroyBuffer(vk.device, stagingBuffer, NULL);
-    vkFreeMemory(vk.device, stagingBufferMemory, NULL);
-}
-
-void CreateTextureImageView() {
-    vk.fontImageView = CreateImageView(vk.fontImage, VK_FORMAT_R8_SRGB);
-}
-
-void CreateTextureSampler() {
     VkPhysicalDeviceProperties properties;
     vkGetPhysicalDeviceProperties(vk.physicalDevice, &properties);
 
+    // TODO: Expose this
     VkSamplerCreateInfo samplerInfo = {
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .magFilter = VK_FILTER_LINEAR,
@@ -1704,10 +1659,32 @@ void CreateTextureSampler() {
         .maxLod = 0,
     };
 
-    if (vkCreateSampler(vk.device, &samplerInfo, NULL, &vk.fontSampler) != VK_SUCCESS) {
+    if (vkCreateSampler(device, &samplerInfo, NULL, &texture->sampler) != VK_SUCCESS) {
         printf("Failed to create font sampler!\n");
         DebugBreak();
     }
+}
+
+void CreateFontTexture() { // NOTE: Will be changed, cause font atlas will be geneated based on the glyph cache
+    usize fontFileSize = 0;
+    u8 *fontFile = LoadFile(&vk.fontArena, "JetBrainsMono-Regular.ttf", &fontFileSize);
+
+    stbtt_InitFont(&vk.fontInfo, fontFile, stbtt_GetFontOffsetForIndex(fontFile, 0));
+
+    u8 *bitmap = ArenaAlloc(&scratchSpace, 512*512);
+
+    stbtt_BakeFontBitmap(fontFile, 0, BAKED_FONT_HEIGHT, bitmap, 512, 512, 32, 96, vk.charData);
+
+    VkDeviceSize bitmapSize = 512*512;
+
+    vk.fontTexture.buffer.format = VK_FORMAT_R8_SRGB;
+    vk.fontTexture.buffer.tiling = VK_IMAGE_TILING_OPTIMAL;
+    vk.fontTexture.buffer.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    vk.fontTexture.buffer.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    vk.fontTexture.buffer.width = 512;
+    vk.fontTexture.buffer.height = 512;
+
+    R_CreateTexture(vk.device, &vk.fontTexture, bitmap, sizeof(*bitmap));
 }
 
 void RendererBegin(void) {
@@ -1733,9 +1710,7 @@ void RendererBegin(void) {
 
     CreateCommandPool();
 
-    CreateTextureImage();
-    CreateTextureImageView();
-    CreateTextureSampler();
+    CreateFontTexture();
     CreateVertexBuffer();
     CreateIndexBuffer();
     CreateUniformBuffers();
@@ -1755,7 +1730,7 @@ void UpdateUniformBuffer() {
 
     Vector2 resolution = {width, height};
 
-    MemoryCopy(&resolution, vk.uniformBuffersMapped.data[vk.currentFrame], sizeof(resolution));
+    MemoryCopy(&resolution, vk.uniformBuffers[vk.currentFrame].mapped, sizeof(resolution));
 }
 
 static u64 HashXY(u32 x, u32 y) {
@@ -1827,8 +1802,8 @@ static void TileEntryAddCmdIndex(TileEntry *entry, u32 idx) {
 }
 
 void CreateTiles() {
-    vk.tiles.length = 0;
-    vk.tileIndices.length = 0;
+    ArraySetLength(vk.tiles, 0);
+    ArraySetLength(vk.tileIndices, 0);
 
     u32 width, height;
     GetFramebufferSize(&width, &height);
@@ -1850,8 +1825,8 @@ void CreateTiles() {
     Vector2 groupAreaP1 = {0};
     Vector2 groupAreaP2 = {0};
     
-    for (usize i = 0; i < vk.drawCmdList.length; ++i) {
-        DrawCmd cmd = vk.drawCmdList.data[i];
+    for (usize i = 0; i < ArrayLen(vk.drawCmdList); ++i) {
+        DrawCmd cmd = vk.drawCmdList[i];
 
         Vector2 cmdPos = {0};
         Vector2 cmdDims = {0};
@@ -1926,7 +1901,7 @@ void CreateTiles() {
     for (usize y = 0; y < strideH; ++y) {
         for (usize x = 0; x < strideW; ++x) {
             Tile tile = {
-                .base = vk.tileIndices.length,
+                .base = ArrayLen(vk.tileIndices),
                 .count = 0,
             };
 
@@ -1944,7 +1919,7 @@ void CreateTiles() {
                 }
             }
 
-            tile.count = vk.tileIndices.length - tile.base;
+            tile.count = ArrayLen(vk.tileIndices) - tile.base;
 
             ArrayPush(vk.tiles, tile);
         }
@@ -1956,65 +1931,53 @@ void CreateTiles() {
 void UpdateDrawCmdList() { // NOTE: This could use a generic helper
     CreateTiles();
 
-    if (vk.drawCmdList.length > vk.gpuDrawCmdBufferCapacity) {
+    if (ArrayLen(vk.drawCmdList) > vk.drawCmdBuffers[0].size/sizeof(DrawCmd)) {
         vkDeviceWaitIdle(vk.device);
 
-        vk.gpuDrawCmdBufferCapacity = vk.drawCmdList.capacity;
-        VkDeviceSize bufferSize = sizeof(DrawCmd) * vk.gpuDrawCmdBufferCapacity;
+        VkDeviceSize bufferSize = sizeof(DrawCmd) * ArrayCap(vk.drawCmdList);
 
         for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-            vkUnmapMemory(vk.device, vk.drawCmdBuffersMemory[i]);
-
-            ReallocBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.drawCmdBuffers[i], &vk.drawCmdBuffersMemory[i]);
-
-            vkMapMemory(vk.device, vk.drawCmdBuffersMemory[i], 0, bufferSize, 0, &vk.drawCmdBuffersMapped[i]);
+            vk.drawCmdBuffers[i].size = bufferSize;
+            R_ReallocBuffer(&vk.drawCmdBuffers[i]);
         }
     }
 
-    MemoryCopy(vk.drawCmdList.data, vk.drawCmdBuffersMapped[vk.currentFrame], sizeof(DrawCmd)*vk.drawCmdList.length);
+    MemoryCopy(vk.drawCmdList, vk.drawCmdBuffers[vk.currentFrame].mapped, sizeof(DrawCmd)*ArrayLen(vk.drawCmdList));
 
-    vk.drawCmdList.length = 0;
+    ArraySetLength(vk.drawCmdList, 0);
 }
 
 void UpdateTiles() {
-    if (vk.tiles.length > vk.gpuTilesCount || vk.tileIndices.length > vk.gpuTileIndicesCount) {
+    if (ArrayLen(vk.tiles) > vk.tileBuffers[0].size/sizeof(Tile) || ArrayLen(vk.tileIndices) > vk.tileIndexBuffers[0].size/sizeof(u32)) {
         vkDeviceWaitIdle(vk.device);
 
-        if (vk.tiles.length > vk.gpuTilesCount) {
-            vk.gpuTilesCount = vk.tiles.capacity;
-            VkDeviceSize bufferSize = sizeof(Tile) * vk.gpuTilesCount;
+        if (ArrayLen(vk.tiles) > vk.tileBuffers[0].size/sizeof(Tile)) {
+            VkDeviceSize bufferSize = sizeof(Tile) * ArrayCap(vk.tiles);
             for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-                vkUnmapMemory(vk.device, vk.tileBuffersMemory[i]);
-
-                ReallocBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.tileBuffers[i], &vk.tileBuffersMemory[i]);
-
-                vkMapMemory(vk.device, vk.tileBuffersMemory[i], 0, bufferSize, 0, &vk.tileBuffersMapped[i]);
+                vk.tileBuffers[i].size = bufferSize;
+                R_ReallocBuffer(&vk.tileBuffers[i]);
             }
         }
 
-        if (vk.tileIndices.length > vk.gpuTileIndicesCount) {
-            vk.gpuTileIndicesCount = vk.tileIndices.capacity;
-            VkDeviceSize bufferSize = sizeof(u32) * vk.gpuTileIndicesCount;
+        if (ArrayLen(vk.tileIndices) > vk.tileIndexBuffers[0].size/sizeof(u32)) {
+            VkDeviceSize bufferSize = sizeof(u32) * ArrayCap(vk.tileIndices);
             for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-                vkUnmapMemory(vk.device, vk.tileIndexBuffersMemory[i]);
-
-                ReallocBuffer(bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.tileIndexBuffers[i], &vk.tileIndexBuffersMemory[i]);
-
-                vkMapMemory(vk.device, vk.tileIndexBuffersMemory[i], 0, bufferSize, 0, &vk.tileIndexBuffersMapped[i]);
+                vk.tileIndexBuffers[i].size = bufferSize;
+                R_ReallocBuffer(&vk.tileIndexBuffers[i]);
             }
         }
     }
 
-    MemoryCopy(vk.tiles.data, vk.tileBuffersMapped[vk.currentFrame], sizeof(Tile)*vk.tiles.length);
-    MemoryCopy(vk.tileIndices.data, vk.tileIndexBuffersMapped[vk.currentFrame], sizeof(u32)*vk.tileIndices.length);
-    MemoryCopy(&vk.tileMetadata, vk.tileMetadataBuffersMapped[vk.currentFrame], sizeof(vk.tileMetadata));
+    MemoryCopy(vk.tiles, vk.tileBuffers[vk.currentFrame].mapped, sizeof(Tile)*ArrayLen(vk.tiles));
+    MemoryCopy(vk.tileIndices, vk.tileIndexBuffers[vk.currentFrame].mapped, sizeof(u32)*ArrayLen(vk.tileIndices));
+    MemoryCopy(&vk.tileMetadata, vk.tileMetadataBuffers[vk.currentFrame].mapped, sizeof(vk.tileMetadata));
 }
 
 void RendererSubmitFrame() { // TODO: Change, currently very hardcoded
-    vkWaitForFences(vk.device, 1, &vk.inFlightFences.data[vk.currentFrame], VK_TRUE, UINT64_MAX);
+    vkWaitForFences(vk.device, 1, &vk.inFlightFences[vk.currentFrame], VK_TRUE, UINT64_MAX);
 
     u32 imageIndex;
-    VkResult result = vkAcquireNextImageKHR(vk.device, vk.swapchain, UINT64_MAX, vk.imageAvailableSemaphores.data[vk.currentFrame], VK_NULL_HANDLE, &imageIndex);
+    VkResult result = vkAcquireNextImageKHR(vk.device, vk.swapchain, UINT64_MAX, vk.imageAvailableSemaphores[vk.currentFrame], VK_NULL_HANDLE, &imageIndex);
 
     UpdateDescriptorSets(vk.currentFrame);
 
@@ -2026,17 +1989,17 @@ void RendererSubmitFrame() { // TODO: Change, currently very hardcoded
         DebugBreak();
     }
 
-    vkResetFences(vk.device, 1, &vk.inFlightFences.data[vk.currentFrame]);
+    vkResetFences(vk.device, 1, &vk.inFlightFences[vk.currentFrame]);
 
-    vkResetCommandBuffer(vk.commandBuffers.data[vk.currentFrame], 0);
-    RecordCommandBuffer(vk.commandBuffers.data[vk.currentFrame], imageIndex);
+    vkResetCommandBuffer(vk.commandBuffers[vk.currentFrame], 0);
+    RecordCommandBuffer(vk.commandBuffers[vk.currentFrame], imageIndex);
 
     UpdateUniformBuffer();
     UpdateDrawCmdList();
     UpdateTiles();
 
-    VkSemaphore waitSemaphores[] = {vk.imageAvailableSemaphores.data[vk.currentFrame]};
-    VkSemaphore signalSemaphores[] = {vk.renderFinishedSemaphores.data[vk.currentFrame]};
+    VkSemaphore waitSemaphores[] = {vk.imageAvailableSemaphores[vk.currentFrame]};
+    VkSemaphore signalSemaphores[] = {vk.renderFinishedSemaphores[vk.currentFrame]};
     VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
 
     VkSubmitInfo submitInfo = {
@@ -2045,13 +2008,13 @@ void RendererSubmitFrame() { // TODO: Change, currently very hardcoded
         .pWaitSemaphores = waitSemaphores,
         .pWaitDstStageMask = waitStages,
         .commandBufferCount = 1,
-        .pCommandBuffers = &vk.commandBuffers.data[vk.currentFrame],
+        .pCommandBuffers = &vk.commandBuffers[vk.currentFrame],
 
         .signalSemaphoreCount = 1,
         .pSignalSemaphores = signalSemaphores,
     };
 
-    if (vkQueueSubmit(vk.graphicsQueue, 1, &submitInfo, vk.inFlightFences.data[vk.currentFrame]) != VK_SUCCESS) {
+    if (vkQueueSubmit(vk.graphicsQueue, 1, &submitInfo, vk.inFlightFences[vk.currentFrame]) != VK_SUCCESS) {
         printf("Failed to submit draw command buffer\n");
         DebugBreak();
     }
@@ -2086,28 +2049,22 @@ void RendererEnd(void) { // TODO: Cleanup, currently we leak a ton o stuff
     vkDeviceWaitIdle(vk.device);
 
     for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-        vkDestroyBuffer(vk.device, vk.uniformBuffers.data[i], NULL);
-        vkFreeMemory(vk.device, vk.uniformBuffersMemory.data[i], NULL);
+        R_DestroyBuffer(vk.uniformBuffers[i]);
     }
 
     ArrayFree(vk.uniformBuffers);
-    ArrayFree(vk.uniformBuffersMapped);
-    ArrayFree(vk.uniformBuffersMemory);
 
     vkDestroyDescriptorPool(vk.device, vk.descriptorPool, NULL);
     ArrayFree(vk.descriptorSets);
     vkDestroyDescriptorSetLayout(vk.device, vk.descriptorSetLayout, NULL);
     
-    vkDestroyBuffer(vk.device, vk.indexBuffer, NULL);
-    vkFreeMemory(vk.device, vk.indexBufferMemory, NULL);
-
-    vkDestroyBuffer(vk.device, vk.vertexBuffer, NULL);
-    vkFreeMemory(vk.device, vk.vertexBufferMemory, NULL);
+    R_DestroyBuffer(vk.indexBuffer);
+    R_DestroyBuffer(vk.vertexBuffer);
 
     for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-        vkDestroySemaphore(vk.device, vk.imageAvailableSemaphores.data[i], NULL);
-        vkDestroySemaphore(vk.device, vk.renderFinishedSemaphores.data[i], NULL);
-        vkDestroyFence(vk.device, vk.inFlightFences.data[i], NULL);
+        vkDestroySemaphore(vk.device, vk.imageAvailableSemaphores[i], NULL);
+        vkDestroySemaphore(vk.device, vk.renderFinishedSemaphores[i], NULL);
+        vkDestroyFence(vk.device, vk.inFlightFences[i], NULL);
     }
     ArrayFree(vk.imageAvailableSemaphores);
     ArrayFree(vk.renderFinishedSemaphores);
@@ -2119,8 +2076,7 @@ void RendererEnd(void) { // TODO: Cleanup, currently we leak a ton o stuff
     ArrayFree(vk.swapchainFramebuffers);
     ArrayFree(vk.swapChainImageViews);
 
-    vkDestroyPipeline(vk.device, vk.graphicsPipeline, NULL);
-    vkDestroyPipelineLayout(vk.device, vk.pipelineLayout, NULL);
+    R_DestroyPipeline(vk.pipeline);
     vkDestroyRenderPass(vk.device, vk.renderPass, NULL);
 
     vkDestroyDevice(vk.device, NULL);

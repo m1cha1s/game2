@@ -693,7 +693,7 @@ String UITextField(String key) {
         offset.y = Max(offset.y, 0);
         node->cursor = possibleCursorIndex;
 
-        node->cursor = Clamp(node->cursor, 0, node->editableString.length);
+        node->cursor = Clamp(node->cursor, 0, ArrayLen(node->editableString));
     }
 
     if (node->active) {
@@ -704,7 +704,7 @@ String UITextField(String key) {
             offset.x = Max(offset.x, 0);
             offset.y = Max(offset.y, 0);
             node->cursor = possibleCursorIndex;
-            node->text = (String){.data = node->editableString.data, .length = node->editableString.length};
+            node->text = (String){.data = node->editableString, .length = ArrayLen(node->editableString)};
         }
 
         if (!hover && pressed) {
@@ -717,12 +717,12 @@ String UITextField(String key) {
                 currentState->inputCaptured = false;
                 node->active = false;
             } else if (ev.key == KeyBackspace && ev.pressed) {
-                if (node->editableString.length && node->cursor>0) {
+                if (ArrayLen(node->editableString) && node->cursor>0) {
                     --node->cursor;
                     ArrayRemove(node->editableString, node->cursor);
                 }
             } else if (ev.key == KeyDelete && ev.pressed) {
-                if (node->cursor < node->editableString.length && node->editableString.length-node->cursor) {
+                if (node->cursor < ArrayLen(node->editableString) && ArrayLen(node->editableString)-node->cursor) {
                     ArrayRemove(node->editableString, node->cursor);
                 }
             } else if (ev.key == KeyLeft && ev.pressed) {
@@ -735,12 +735,12 @@ String UITextField(String key) {
                 ArrayInsert(node->editableString, node->cursor, (u8)ev.codepoint);
                 ++node->cursor;
             }
-            node->cursor = Clamp(node->cursor, 0, node->editableString.length);
-            node->text = (String){.data = node->editableString.data, .length = node->editableString.length};
+            node->cursor = Clamp(node->cursor, 0, ArrayLen(node->editableString));
+            node->text = (String){.data = node->editableString, .length = ArrayLen(node->editableString)};
         }
     }
 
-    node->text = (String){.data = node->editableString.data, .length = node->editableString.length};
+    node->text = (String){.data = node->editableString, .length = ArrayLen(node->editableString)};
 
     return node->text;
 }

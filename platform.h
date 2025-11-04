@@ -91,28 +91,23 @@ usize CStringLength(const char *cstr);
 #define StackPush(first, node) StackPushN((first), (node), next)
 #define StackPop(first) StackPopN((first), next)
 
-#define ARRAY_META usize capacity; usize length;
-#define Array(T) Array_##T
-#define ArrayDef(T) typedef struct { ARRAY_META; T *data; } Array(T)
-#define ArrayDefName(T, name) typedef struct { ARRAY_META; T *data; } Array(name)
-
 typedef struct {
-    ARRAY_META
+    size_t capacity;
+    size_t length;
 } ArrayHeader;
 
-void *ArrayGrowf(ArrayHeader *header, void *data, usize elemSize, usize addCount);
+void *ArrayGrowf(void *data, usize elemSize, usize addCount);
 
-#define ArrayPush(arr, elem) (ArrayMaybeGrow(arr, 1), (arr).data[(arr).length++]=(elem), 0)
-#define ArrayPop(arr) (--(arr).length, (arr).data[(arr).length])
-#define ArrayInsert(arr, idx, v) (ArrayMaybeGrow(arr, 1), MemoryCopy((arr).data+(idx), (arr).data+(idx)+1, (arr).length-(idx)), ++(arr).length, (arr).data[(idx)]=(v))
-#define ArrayRemove(arr, idx) (MemoryCopy((arr).data+(idx)+1, (arr).data+(idx), (arr).length-(idx)), --(arr).length)
-#define ArraySetLength(arr, len) ((arr).length < (len) ? ArrayMaybeGrow((arr), (len)-(arr).length), (arr).length = (len), 0 : ((arr).length = (len)))
-#define ArrayMaybeGrow(arr, n) ((arr).length + (n) > (arr).capacity ? (arr).data = ArrayGrowf((ArrayHeader*)&(arr), (arr).data, sizeof(*(arr).data), (n)), 0 : 0)
-#define ArrayFree(arr) ((arr).data ? MemoryRelease((arr).data, sizeof(*(arr).data)*(arr).capacity), 0 : 0)
-
-#define Slice(T) Slice_##T
-#define SliceDef(T) typedef struct { usize length; T *data; } Slice(T)
-#define SliceDefName(T, name) typedef struct { usize length; T *data; } Slice(name)
+#define ArrayHdr(arr) (((ArrayHeader*)(arr))-1)
+#define ArrayLen(arr) ((arr) ? ArrayHdr((arr))->length : 0)
+#define ArrayCap(arr) ((arr) ? ArrayHdr((arr))->capacity : 0)
+#define ArrayPush(arr, elem) (ArrayMaybeGrow(arr, 1), (arr)[ArrayHdr(arr)->length++]=(elem), 0)
+#define ArrayPop(arr) (--ArrayHdr(arr)->length, (arr)[ArrayHdr(arr)->length])
+#define ArrayInsert(arr, idx, v) (ArrayMaybeGrow(arr, 1), MemoryCopy((arr)+(idx), (arr)+(idx)+1, ArrayHdr(arr)->length-(idx)), ++ArrayHdr(arr)->length, (arr)[(idx)]=(v))
+#define ArrayRemove(arr, idx) (MemoryCopy((arr)+(idx)+1, (arr)+(idx), ArrayHdr(arr)->length-(idx)), --ArrayHdr(arr)->length)
+#define ArraySetLength(arr, len) (ArrayLen(arr) < (len) ? ArrayMaybeGrow((arr), (len)-ArrayLen(arr)), ArrayHdr(arr)->length = (len), 0 : (ArrayHdr(arr)->length = (len)))
+#define ArrayMaybeGrow(arr, n) (ArrayLen(arr) + (n) > ArrayCap(arr) ? (arr) = ArrayGrowf((arr), sizeof(*(arr)), (n)), 0 : 0)
+#define ArrayFree(arr) ((arr) ? MemoryRelease(ArrayHdr(arr), sizeof(*(arr))*ArrayCap(arr) + sizeof(ArrayHeader)), 0 : 0)
 
 typedef struct String {
     u8 *data;
@@ -237,8 +232,6 @@ struct KeyEvent {
     b32 valid;
 };
 
-SliceDef(Gamepad);
-
 typedef struct FrameInfo {
     u64 currentTimeNs;
     f32 deltaTime;
@@ -273,7 +266,7 @@ b32 IsKeyReleased(KeyboardKey key);
 b32 IsKeyUp(KeyboardKey key);
 b32 IsKeyDown(KeyboardKey key);
 
-Slice(Gamepad) GetGamepads(void);
+Gamepad *GetGamepads(void);
 Vector2 GetMousePosition(void);
 b32 IsMouseButtonPressed(MouseButton button);
 b32 IsMouseButtonReleased(MouseButton button);

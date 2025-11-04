@@ -63,8 +63,6 @@ typedef struct UINode UINode;
 
 typedef void (*UINodeDrawProc)(UINode *node);
 
-ArrayDef(u8);
-
 struct UINode {
     UINode *next, *prev;
     UINode *parent;
@@ -90,7 +88,7 @@ struct UINode {
     UIStyle style;
     Vector4 cornerColors[4];
 
-    Array(u8) editableString;
+    u8 *editableString;
     usize cursor;
 
     f32 glowStrength;
