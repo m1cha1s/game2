@@ -51,6 +51,7 @@ layout(std430, binding=1) readonly buffer DrawCmdList {
 };
 
 layout(binding=2) uniform sampler2D fontTexture;
+layout(input_attachment_index=0, set=0, binding=6) uniform subpassInput colorInput;
 
 vec3 CircleSDF(vec2 center, float radius, vec2 samplePos) {
     vec2 p = samplePos-center;
@@ -107,7 +108,7 @@ float ExpStep( float x, float n )
 }
 
 void main() {
-    vec4 color = vec4(0, 0, 0, 1);
+    vec4 color = vec4(subpassLoad(colorInput).rgb, 1);
     vec4 color2 = vec4(0);
 
     float minDistance = 0;

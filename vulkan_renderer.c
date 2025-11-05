@@ -113,11 +113,11 @@ const u32 indexBuffer[] = {
     0, 1, 2,
 };
 
-// const Vertex vertexBuffer[] = {
-//     { 0, -0.5, 0, 0, },
-//     { 0.5,  0.5, 0, 1, },
-//     {  -0.5, 1, 1, 0, },
-// };
+const Vertex3D vertex3DBuffer[] = {
+    { {-0.5, -0.5, 0}, {0, 0}, {1, 0, 0, 1} },
+    { {-0.5, 0.5, 0}, {0, 1}, {0, 1, 0, 1} },
+    { {0.5, -0.5, 0}, {1, 0}, {0, 0, 1, 1} },
+};
 
 typedef struct {
     VkBuffer buffer;
@@ -146,10 +146,14 @@ struct {
     VkExtent2D swapChainExtent;
 
     VkImageView *swapChainImageViews;
+    
+    R_VK_ImageBuffer *intermediateImages;
+    R_VK_ImageBuffer *depthBuffer;
 
     VkRenderPass renderPass;
 
-    R_VK_Pipeline pipeline;
+    R_VK_Pipeline pipeline2D;
+    R_VK_Pipeline pipeline3D;
     
     VkFramebuffer *swapchainFramebuffers;
 
@@ -165,12 +169,18 @@ struct {
     R_VK_Buffer vertexBuffer;
     R_VK_Buffer indexBuffer;
 
+    R_VK_Buffer vertex3DBuffer;
+
     VkDescriptorPool descriptorPool;
 
+    R_VK_Buffer *mvpBuffers;
     R_VK_Buffer *uniformBuffers;
 
-    VkDescriptorSetLayout descriptorSetLayout;
-    VkDescriptorSet *descriptorSets;
+    VkDescriptorSetLayout descriptorSetLayout2D;
+    VkDescriptorSet *descriptorSets2D;
+
+    VkDescriptorSetLayout descriptorSetLayout3D;
+    VkDescriptorSet *descriptorSets3D;
 
     // The command list stuff
 
@@ -198,6 +208,8 @@ struct {
     R_VK_Buffer tileIndexBuffers[INFLIGHT_FRAME_COUNT];
     R_VK_Buffer tileMetadataBuffers[INFLIGHT_FRAME_COUNT];
 } vk = {0};
+
+#include "vulkan_renderer_helpers.c"
 
 b32 CheckValidationLayerSupport() {
     u32 layerCount = 0;
@@ -429,13 +441,47 @@ void RecordCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
         .renderArea.offset = { 0, 0 },
         .renderArea.extent = vk.swapChainExtent,
 
-        .clearValueCount = 1,
+        .clearValueCount = 2,
         .pClearValues = &clearColor,
     };
 
     vkCmdBeginRenderPass(cmdBuffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
 
-    vkCmdBindPipeline(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline.pipeline);
+    vkCmdBindPipeline(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline3D.pipeline);
+    
+
+    VkBuffer vertex3DBuffers[] = {vk.vertex3DBuffer.buffer};
+    VkDeviceSize offsets3D[] = {0};
+    vkCmdBindVertexBuffers(cmdBuffer, 0, 1, vertex3DBuffers, offsets3D);
+
+    {
+        VkViewport viewport = {
+            .x = 0,
+            .y = 0,
+            .width = (f32)vk.swapChainExtent.width,
+            .height = (f32)vk.swapChainExtent.height,
+            .minDepth = 0.0f,
+            .maxDepth = 1.0f,
+        };
+
+        vkCmdSetViewport(cmdBuffer, 0, 1, &viewport);
+
+        VkRect2D scissor = {
+            .offset = {0,0},
+            .extent = vk.swapChainExtent,
+        };
+
+        vkCmdSetScissor(cmdBuffer, 0, 1, &scissor);
+
+        VkDescriptorSet sets[] = {vk.descriptorSets3D[vk.currentFrame]};
+        vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline3D.pipelineLayout, 0, ArrayCount(sets), sets, 0, NULL);
+
+        vkCmdDraw(cmdBuffer, 3, 1, 0, 0);
+    }
+    
+    vkCmdNextSubpass(cmdBuffer, VK_SUBPASS_CONTENTS_INLINE);
+
+    vkCmdBindPipeline(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline2D.pipeline);
 
     VkBuffer vertexBuffers[] = {vk.vertexBuffer.buffer};
     VkDeviceSize offsets[] = {0};
@@ -461,8 +507,8 @@ void RecordCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
 
     vkCmdSetScissor(cmdBuffer, 0, 1, &scissor);
 
-    VkDescriptorSet sets[] = {vk.descriptorSets[vk.currentFrame]};
-    vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline.pipelineLayout, 0, ArrayCount(sets), sets, 0, NULL);
+    VkDescriptorSet sets[] = {vk.descriptorSets2D[vk.currentFrame]};
+    vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline2D.pipelineLayout, 0, ArrayCount(sets), sets, 0, NULL);
 
     vkCmdDrawIndexed(cmdBuffer, ArrayCount(indexBuffer), 1, 0, 0, 0);
 
@@ -561,6 +607,20 @@ void CreateImageViews() {
     for (usize i = 0; i < ArrayLen(vk.swapChainImages); ++i) {
         vk.swapChainImageViews[i] = CreateImageView(vk.swapChainImages[i], vk.swapChainImageFormat);
     }
+
+    ArraySetLength(vk.intermediateImages, ArrayLen(vk.swapChainImageViews));
+    ArraySetLength(vk.depthBuffer, ArrayLen(vk.swapChainImageViews));
+
+    for (int i = 0; i < ArrayLen(vk.swapChainImages); ++i) {
+        vk.intermediateImages[i].width = vk.swapChainExtent.width;
+        vk.intermediateImages[i].height = vk.swapChainExtent.height;
+        vk.intermediateImages[i].format = VK_FORMAT_R8G8B8A8_SRGB;
+        vk.intermediateImages[i].usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+        vk.intermediateImages[i].properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        R_CreateImageBuffer(vk.device, &vk.intermediateImages[i]);
+
+        // TODO: Initialize the depth buffer;
+    }
 }
 
 void CreateFramebuffers() {
@@ -569,12 +629,14 @@ void CreateFramebuffers() {
     for (usize i = 0; i < ArrayLen(vk.swapChainImageViews); ++i) {
         VkImageView attachments[] = {
             vk.swapChainImageViews[i],
+            vk.intermediateImages[i].view,
+            /* vk.depthBuffer[i].view, */ // TODO
         };
 
         VkFramebufferCreateInfo framebufferInfo = {
             .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
             .renderPass = vk.renderPass,
-            .attachmentCount = 1,
+            .attachmentCount = ArrayCount(attachments),
             .pAttachments = attachments,
             .width = vk.swapChainExtent.width,
             .height = vk.swapChainExtent.height,
@@ -613,6 +675,27 @@ void RecreateSwapchain() {
 }
 
 void CreateDescriptorSetLayout() {
+    {
+        VkDescriptorSetLayoutBinding mvpBinding = {
+            .binding = 0,
+            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+            .descriptorCount = 1,
+            .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+        };
+
+        VkDescriptorSetLayoutBinding bindings[] = { mvpBinding };
+
+        VkDescriptorSetLayoutCreateInfo layoutInfo = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+            .bindingCount = ArrayCount(bindings),
+            .pBindings = bindings,  
+        };
+
+        if (vkCreateDescriptorSetLayout(vk.device, &layoutInfo, NULL, &vk.descriptorSetLayout3D) != VK_SUCCESS) {
+            printf("Failed to create descriptor set layout!\n");
+            DebugBreak();
+        }
+    }
     {
         VkDescriptorSetLayoutBinding uboBinding = {
             .binding = 0,
@@ -661,8 +744,14 @@ void CreateDescriptorSetLayout() {
             .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
             .pImmutableSamplers = NULL,
         };
+        VkDescriptorSetLayoutBinding colorInputBinding = {
+            .binding = 6,
+            .descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
+            .descriptorCount = 1,
+            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        };
 
-        VkDescriptorSetLayoutBinding bindings[] = { uboBinding, drawCmdListBinding, tileListBinding, tileIndexListBinding, tileMetadataBinding, fontSamplerBinding };
+        VkDescriptorSetLayoutBinding bindings[] = { uboBinding, drawCmdListBinding, tileListBinding, tileIndexListBinding, tileMetadataBinding, fontSamplerBinding, colorInputBinding };
 
         VkDescriptorSetLayoutCreateInfo layoutInfo = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
@@ -670,185 +759,80 @@ void CreateDescriptorSetLayout() {
             .pBindings = bindings,  
         };
 
-        if (vkCreateDescriptorSetLayout(vk.device, &layoutInfo, NULL, &vk.descriptorSetLayout) != VK_SUCCESS) {
+        if (vkCreateDescriptorSetLayout(vk.device, &layoutInfo, NULL, &vk.descriptorSetLayout2D) != VK_SUCCESS) {
             printf("Failed to create descriptor set layout!\n");
             DebugBreak();
         }
     }
 }
 
-void R_DestroyPipeline(R_VK_Pipeline pipeline) {
-    vkDestroyPipeline(pipeline.device, pipeline.pipeline, NULL);
-    vkDestroyPipelineLayout(pipeline.device, pipeline.pipelineLayout, NULL);
-}
-
-void R_CreatePipeline(VkDevice device, R_VK_Pipeline *pipeline, VkRenderPass renderPass, int subpass) {
-    pipeline->device = device;
-                           
-    usize vertShaderCodeSize = 0;
-    u8 *vertShaderCode = LoadFile(&scratchSpace, pipeline->vertexPath, &vertShaderCodeSize);
-
-    usize fragShaderCodeSize = 0;
-    u8 *fragShaderCode = LoadFile(&scratchSpace, pipeline->fragmentPath, &fragShaderCodeSize);
-
-    VkShaderModule vertShaderModule = CreateShaderModule(device, vertShaderCode, vertShaderCodeSize);
-    VkShaderModule fragShaderModule = CreateShaderModule(device, fragShaderCode, fragShaderCodeSize);
-
-    VkPipelineShaderStageCreateInfo vertShaderStageInfo = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-        .stage = VK_SHADER_STAGE_VERTEX_BIT,
-        .module = vertShaderModule,
-        .pName = "main",
-    };
-
-    VkPipelineShaderStageCreateInfo fragShaderStageInfo = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-        .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-        .module = fragShaderModule,
-        .pName = "main",
-    };
-
-    VkPipelineShaderStageCreateInfo shaderStages[] = {vertShaderStageInfo, fragShaderStageInfo};
-
-    VkVertexInputBindingDescription bindingDesc = {
-        .binding = 0,
-        .stride = sizeof(Vertex),
-        .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
-    };
-
-    VkVertexInputAttributeDescription attributeDesctiptions[] = {
-        {
-            .binding = 0,
-            .location = 0,
-            .format = VK_FORMAT_R32G32_SFLOAT,
-            .offset = (u32)OffsetOf(Vertex, pos),
-        },
-        {
-            .binding = 0,
-            .location = 1,
-            .format = VK_FORMAT_R32G32_SFLOAT,
-            .offset = (u32)OffsetOf(Vertex, uv),
-        },
-    };
-
-    VkPipelineVertexInputStateCreateInfo vertexInputInfo = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-        .vertexBindingDescriptionCount = 1,
-        .pVertexBindingDescriptions = &bindingDesc,
-        .vertexAttributeDescriptionCount = ArrayCount(attributeDesctiptions),
-        .pVertexAttributeDescriptions = attributeDesctiptions,
-    };
-
-    VkDynamicState dynamicStates[] = {
-        VK_DYNAMIC_STATE_VIEWPORT,
-        VK_DYNAMIC_STATE_SCISSOR,
-    };
-
-    VkPipelineDynamicStateCreateInfo dynamicState = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-        .dynamicStateCount = ArrayCount(dynamicStates),
-        .pDynamicStates = dynamicStates,
-    };
-
-    VkPipelineInputAssemblyStateCreateInfo inputAssemblyInfo = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-        .primitiveRestartEnable = VK_FALSE,
-    };
-
-    VkPipelineViewportStateCreateInfo viewportStateInfo = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        .viewportCount = 1,
-        .scissorCount = 1,
-    };
-
-    VkPipelineRasterizationStateCreateInfo rasterizerInfo = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .depthClampEnable = VK_FALSE,
-        .rasterizerDiscardEnable = VK_FALSE,
-        .polygonMode = VK_POLYGON_MODE_FILL,
-        .cullMode = VK_CULL_MODE_BACK_BIT,
-        .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
-        .depthBiasEnable = VK_FALSE,
-        .lineWidth = 1.0f,
-    };
-
-    VkPipelineMultisampleStateCreateInfo multisamplingInfo = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-        .sampleShadingEnable = VK_FALSE,
-        .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
-        .minSampleShading = 1,
-        .pSampleMask = NULL,
-        .alphaToCoverageEnable = VK_FALSE,
-        .alphaToOneEnable = VK_FALSE,
-    };
-
-    // Depth and stencil goes here
-
-    VkPipelineColorBlendAttachmentState colorBlendAttachment = {
-        .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
-        .blendEnable = VK_FALSE,
-    };
-
-    VkPipelineColorBlendStateCreateInfo colorBlendingInfo = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-        .logicOpEnable = VK_FALSE,
-        .attachmentCount = 1,
-        .pAttachments = &colorBlendAttachment,
-    };
-
-    VkDescriptorSetLayout setLayouts[] = {pipeline->descriptorSetLayout};
-
-    VkPipelineLayoutCreateInfo pipelineLayoutInfo = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .setLayoutCount = ArrayCount(setLayouts),
-        .pSetLayouts = setLayouts,
-        .pushConstantRangeCount = 0,
-        .pPushConstantRanges = NULL,
-    };
-
-    if (vkCreatePipelineLayout(device, &pipelineLayoutInfo, NULL, &pipeline->pipelineLayout) != VK_SUCCESS) {
-        printf("Failed to create pipeline layout!\n");
-        DebugBreak();
-    }
-
-    VkGraphicsPipelineCreateInfo pipelineInfo = {
-        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .stageCount = 2,
-        .pStages = shaderStages,
-        .pVertexInputState = &vertexInputInfo,
-        .pInputAssemblyState = &inputAssemblyInfo,
-        .pViewportState = &viewportStateInfo,
-        .pRasterizationState = &rasterizerInfo,
-        .pMultisampleState = &multisamplingInfo,
-        .pDepthStencilState = NULL,
-        .pColorBlendState = &colorBlendingInfo,
-        .pDynamicState = &dynamicState,
-
-        .layout = pipeline->pipelineLayout,
-        .renderPass = renderPass,
-        .subpass = subpass,
-        .basePipelineHandle = VK_NULL_HANDLE,
-        .basePipelineIndex = -1,
-    };
-
-    if (vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, NULL, &pipeline->pipeline) != VK_SUCCESS) {
-        printf("Failed to create graphics pipeline\n");
-        DebugBreak();
-    }
-
-    vkDestroyShaderModule(device, vertShaderModule, NULL);
-    vkDestroyShaderModule(device, fragShaderModule, NULL);
-}
-
 void CreatePipeline() {
-    vk.pipeline.vertexPath = "vert.spv";
-    vk.pipeline.fragmentPath = "frag.spv";
+    {
+        vk.pipeline2D.vertexPath = "vert.spv";
+        vk.pipeline2D.fragmentPath = "frag.spv";
 
-    vk.pipeline.descriptorSetLayout = vk.descriptorSetLayout;
-    vk.pipeline.descriptorSets = vk.descriptorSets;
+        vk.pipeline2D.descriptorSetLayout = vk.descriptorSetLayout2D;
+        vk.pipeline2D.descriptorSets = vk.descriptorSets2D;
 
-    R_CreatePipeline(vk.device, &vk.pipeline, vk.renderPass, 0);
+        VkVertexInputBindingDescription bindingDesc = {
+            .binding = 0,
+            .stride = sizeof(Vertex),
+            .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
+        };
+
+        VkVertexInputAttributeDescription attrDesc[] = {
+            {
+                .binding = 0,
+                .location = 0,
+                .format = VK_FORMAT_R32G32_SFLOAT,
+                .offset = (u32)OffsetOf(Vertex, pos),
+            },
+            {
+                .binding = 0,
+                .location = 1,
+                .format = VK_FORMAT_R32G32_SFLOAT,
+                .offset = (u32)OffsetOf(Vertex, uv),
+            },
+        };
+
+        R_CreatePipeline(vk.device, &vk.pipeline2D, vk.renderPass, 1, bindingDesc, attrDesc, ArrayCount(attrDesc));
+    }
+
+    {
+        vk.pipeline3D.vertexPath = "shader3D.vert.spv";
+        vk.pipeline3D.fragmentPath = "shader3D.frag.spv";
+
+        vk.pipeline3D.descriptorSetLayout = vk.descriptorSetLayout3D;
+        
+        VkVertexInputBindingDescription bindingDesc = {
+            .binding = 0,
+            .stride = sizeof(Vertex3D),
+            .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
+        };
+
+        VkVertexInputAttributeDescription attrDesc[] = {
+            {
+                .binding = 0,
+                .location = 0,
+                .format = VK_FORMAT_R32G32B32_SFLOAT,
+                .offset = (u32)OffsetOf(Vertex3D, pos),
+            },
+            {
+                .binding = 0,
+                .location = 1,
+                .format = VK_FORMAT_R32G32_SFLOAT,
+                .offset = (u32)OffsetOf(Vertex3D, uv),
+            },
+            {
+                .binding = 0,
+                .location = 2,
+                .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+                .offset = (uint32_t)offsetof(Vertex3D, color),
+            },
+        };
+
+        R_CreatePipeline(vk.device, &vk.pipeline3D, vk.renderPass, 0, bindingDesc, attrDesc, ArrayCount(attrDesc));
+    }
 }
 
 void CreateInstance() {
@@ -984,47 +968,74 @@ void CreateLogicalDevice() {
 }
 
 void CreateRenderPass() {
-    VkAttachmentDescription colorAttachment = {
-        .format = vk.swapChainImageFormat,
-        .samples = VK_SAMPLE_COUNT_1_BIT,
-        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-        .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-        .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-        .finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+    VkAttachmentDescription attachments[] = {
+        {
+            .format = vk.swapChainImageFormat,
+            .samples = VK_SAMPLE_COUNT_1_BIT,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+            .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+            .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+            .finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+        },
+        {
+            .format = VK_FORMAT_R8G8B8A8_SRGB,
+            .samples = VK_SAMPLE_COUNT_1_BIT,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, // WHY?
+            .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, // WHY?
+            .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+            .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+            .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        },
     };
 
-    VkAttachmentReference colorAttachmentRef = {
-        .attachment = 0,
-        .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-    };
+    VkSubpassDescription subpasses[2] = {0};
+    VkSubpassDependency dependencies[2] = {0};
 
-    VkSubpassDependency dependency = {
-        .srcSubpass = VK_SUBPASS_EXTERNAL,
-        .dstSubpass = 0,
+    VkAttachmentReference colorRef = { 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+    
+    subpasses[0].pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpasses[0].colorAttachmentCount = 1;
+    subpasses[0].pColorAttachments = &colorRef;
+    // subpasses[0].pDepthStencilAttachemnt = &depthRef; // TODO
 
-        .srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-        .srcAccessMask = 0,
+    VkAttachmentReference viewportRef = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+    VkAttachmentReference colorInputRef = { 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 
-        .dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-        .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-    };
+    subpasses[1].pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpasses[1].colorAttachmentCount = 1;
+    subpasses[1].pColorAttachments = &viewportRef;
+    subpasses[1].inputAttachmentCount = 1;
+    subpasses[1].pInputAttachments = &colorInputRef;
+    // subpasses[1].pDepthStencilAttachemnt = &depthRef; // TODO
 
-    VkSubpassDescription subpass = {
-        .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
-        .colorAttachmentCount = 1,
-        .pColorAttachments = &colorAttachmentRef,
-    };
+    // TODO depth testing
+
+    dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[0].dstSubpass = 0;
+    dependencies[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependencies[0].srcAccessMask = 0;
+    dependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+    dependencies[1].srcSubpass = 0;
+    dependencies[1].dstSubpass = 1;
+    dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependencies[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    dependencies[1].dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+    dependencies[1].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
 
     VkRenderPassCreateInfo renderPassInfo = {
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
-        .attachmentCount = 1,
-        .pAttachments = &colorAttachment,
-        .subpassCount = 1,
-        .pSubpasses = &subpass,
-        .dependencyCount = 1,
-        .pDependencies = &dependency,
+        .attachmentCount = ArrayCount(attachments),
+        .pAttachments = attachments,
+        .subpassCount = ArrayCount(subpasses),
+        .pSubpasses = subpasses,
+        .dependencyCount = ArrayCount(dependencies),
+        .pDependencies = dependencies,
     };
 
     if (vkCreateRenderPass(vk.device, &renderPassInfo, NULL, &vk.renderPass) != VK_SUCCESS) {
@@ -1103,64 +1114,6 @@ u32 FindMemoryType(u32 typeFilter, VkMemoryPropertyFlags properties) {
     return 0;
 }
 
-void R_CreateBuffer( VkDevice device, R_VK_Buffer *buffer, b32 map ) {
-    buffer->device = device;
-
-    VkBufferCreateInfo bufferInfo = {
-        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .size = buffer->size,
-        .usage = buffer->usage,
-        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-    };
-
-    if (vkCreateBuffer(device, &bufferInfo, NULL, &buffer->buffer) != VK_SUCCESS) {
-        printf("Failed to create buffer\n");
-        DebugBreak();
-    }
-
-    VkMemoryRequirements memRequirements;
-    vkGetBufferMemoryRequirements(device, buffer->buffer, &memRequirements);
-
-    VkMemoryAllocateInfo allocInfo = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = memRequirements.size,
-        .memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, buffer->properties),
-    };
-
-    if (vkAllocateMemory(device, &allocInfo, NULL, &buffer->memory) != VK_SUCCESS) {
-        printf("Failed to allocate buffer memory!\n");
-        DebugBreak();
-    }
-
-    vkBindBufferMemory(device, buffer->buffer, buffer->memory, 0);
-
-    if (map) {
-        vkMapMemory(device, buffer->memory, 0, buffer->size, 0, &buffer->mapped);
-    } else {
-        buffer->mapped = NULL;
-    }
-}
-
-void R_UnmapBuffer(R_VK_Buffer *buffer) {
-    if (buffer->mapped) {
-        vkUnmapMemory(buffer->device, buffer->memory);
-        buffer->mapped = NULL;
-    }
-}
-
-void R_DestroyBuffer(R_VK_Buffer buffer) {
-    R_UnmapBuffer(&buffer);
-
-    vkDestroyBuffer(buffer.device, buffer.buffer, NULL);
-    vkFreeMemory(buffer.device, buffer.memory, NULL);
-}
-
-void R_ReallocBuffer(R_VK_Buffer *buffer) {
-    b32 wasMapped = !buffer->mapped;
-    R_DestroyBuffer(*buffer);
-    R_CreateBuffer(buffer->device, buffer, wasMapped);
-}
-
 VkCommandBuffer BeginSingleTimeCommands() { // TODO: Change this
     VkCommandBufferAllocateInfo allocInfo = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -1197,39 +1150,49 @@ void EndSingleTimeCommands(VkCommandBuffer commandBuffer) { // TODO: Change this
     vkFreeCommandBuffers(vk.device, vk.commandPool, 1, &commandBuffer);
 }
 
-void R_CopyBuffer(R_VK_Buffer src, R_VK_Buffer dst, size_t size) {
-    VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
-
-    VkBufferCopy copyRegion = {
-        .srcOffset = 0,
-        .dstOffset = 0,
-        .size = size,
-    };
-    vkCmdCopyBuffer(commandBuffer, src.buffer, dst.buffer, 1, &copyRegion);
-
-    EndSingleTimeCommands(commandBuffer);    
-}
-
 void CreateVertexBuffer() { // NOTE: Idk
-    VkDeviceSize bufferSize = sizeof(vertexBuffer);
+    {
+        VkDeviceSize bufferSize = sizeof(vertexBuffer);
 
-    R_VK_Buffer stagingBuffer = {0};
-    stagingBuffer.size = sizeof(vertexBuffer);
-    stagingBuffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    stagingBuffer.properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    R_CreateBuffer(vk.device, &stagingBuffer, true);
+        R_VK_Buffer stagingBuffer = {0};
+        stagingBuffer.size = sizeof(vertexBuffer);
+        stagingBuffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        stagingBuffer.properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        R_CreateBuffer(vk.device, &stagingBuffer, true);
 
-    MemoryCopy(vertexBuffer, stagingBuffer.mapped, sizeof(vertexBuffer));
-    R_UnmapBuffer(&stagingBuffer);
+        MemoryCopy(vertexBuffer, stagingBuffer.mapped, sizeof(vertexBuffer));
+        R_UnmapBuffer(&stagingBuffer);
 
-    vk.vertexBuffer.size = sizeof(vertexBuffer);
-    vk.vertexBuffer.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    vk.vertexBuffer.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-    R_CreateBuffer(vk.device, &vk.vertexBuffer, false);
+        vk.vertexBuffer.size = sizeof(vertexBuffer);
+        vk.vertexBuffer.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        vk.vertexBuffer.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        R_CreateBuffer(vk.device, &vk.vertexBuffer, false);
 
-    R_CopyBuffer(stagingBuffer, vk.vertexBuffer, bufferSize);
+        R_CopyBuffer(stagingBuffer, vk.vertexBuffer, bufferSize);
 
-    R_DestroyBuffer(stagingBuffer);
+        R_DestroyBuffer(stagingBuffer);
+    }
+    {
+        VkDeviceSize bufferSize = sizeof(vertex3DBuffer);
+     
+        R_VK_Buffer stagingBuffer = {0};
+        stagingBuffer.size = sizeof(vertex3DBuffer);
+        stagingBuffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        stagingBuffer.properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        R_CreateBuffer(vk.device, &stagingBuffer, true);
+
+        MemoryCopy(vertex3DBuffer, stagingBuffer.mapped, sizeof(vertex3DBuffer));
+        R_UnmapBuffer(&stagingBuffer);
+     
+        vk.vertex3DBuffer.size = sizeof(vertex3DBuffer);
+        vk.vertex3DBuffer.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        vk.vertex3DBuffer.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        R_CreateBuffer(vk.device, &vk.vertex3DBuffer, false);
+     
+        R_CopyBuffer(stagingBuffer, vk.vertex3DBuffer, bufferSize);
+     
+        R_DestroyBuffer(stagingBuffer);
+    }
 }
 
 void CreateIndexBuffer() { // NOTE: Idk
@@ -1256,6 +1219,15 @@ void CreateIndexBuffer() { // NOTE: Idk
 
 void CreateUniformBuffers() {
     VkDeviceSize bufferSize = sizeof(Vector2);
+
+    ArraySetLength(vk.mvpBuffers, INFLIGHT_FRAME_COUNT);
+
+    for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+        vk.mvpBuffers[i].size = sizeof(MVP);
+        vk.mvpBuffers[i].usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+        vk.mvpBuffers[i].properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        R_CreateBuffer(vk.device, &vk.mvpBuffers[i], true);
+    }
 
     ArraySetLength(vk.uniformBuffers, INFLIGHT_FRAME_COUNT);
 
@@ -1318,7 +1290,7 @@ void CreateUniformBuffers() {
 void CreateDescriptorPool() { // TODO: Change, will be handled differently
     VkDescriptorPoolSize poolSize = {
         .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT,
+        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT*2,
     };
 
     VkDescriptorPoolSize drawCmdPoolSize = {
@@ -1336,13 +1308,18 @@ void CreateDescriptorPool() { // TODO: Change, will be handled differently
         .descriptorCount = (u32)INFLIGHT_FRAME_COUNT,
     };
 
-    VkDescriptorPoolSize poolSizes[] = {poolSize, drawCmdPoolSize, tilePoolSize, fontSamplerSize };
+    VkDescriptorPoolSize inputAttachmentSize = {
+        .type = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
+        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT,
+    };
+
+    VkDescriptorPoolSize poolSizes[] = {poolSize, drawCmdPoolSize, tilePoolSize, fontSamplerSize, inputAttachmentSize };
 
     VkDescriptorPoolCreateInfo poolInfo = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
         .poolSizeCount = ArrayCount(poolSizes),
         .pPoolSizes = poolSizes,
-        .maxSets = (u32)INFLIGHT_FRAME_COUNT,
+        .maxSets = (u32)INFLIGHT_FRAME_COUNT * 2,
     };
 
     if (vkCreateDescriptorPool(vk.device, &poolInfo, NULL, &vk.descriptorPool) != VK_SUCCESS) {
@@ -1352,316 +1329,191 @@ void CreateDescriptorPool() { // TODO: Change, will be handled differently
 }
 
 void UpdateDescriptorSets(u32 frame) { // NOTE: This will also change, become more generic
-    VkDescriptorBufferInfo bufferInfo = {
-        .buffer = vk.uniformBuffers[frame].buffer,
-        .offset = 0,
-        .range = sizeof(Vector2),
-    };
+    {
+        VkDescriptorBufferInfo bufferInfo = {
+            .buffer = vk.uniformBuffers[frame].buffer,
+            .offset = 0,
+            .range = sizeof(Vector2),
+        };
 
-    VkDescriptorBufferInfo drawCmdListBufferInfo = {
-        .buffer = vk.drawCmdBuffers[frame].buffer,
-        .offset = 0,
-        .range = vk.drawCmdBuffers[frame].size,
-    };
+        VkDescriptorBufferInfo drawCmdListBufferInfo = {
+            .buffer = vk.drawCmdBuffers[frame].buffer,
+            .offset = 0,
+            .range = vk.drawCmdBuffers[frame].size,
+        };
 
-    VkDescriptorBufferInfo tileBufferInfo = {
-        .buffer = vk.tileBuffers[frame].buffer,
-        .offset = 0,
-        .range = vk.tileBuffers[frame].size,
-    };
+        VkDescriptorBufferInfo tileBufferInfo = {
+            .buffer = vk.tileBuffers[frame].buffer,
+            .offset = 0,
+            .range = vk.tileBuffers[frame].size,
+        };
 
-    VkDescriptorBufferInfo tileIndexBufferInfo = {
-        .buffer = vk.tileIndexBuffers[frame].buffer,
-        .offset = 0,
-        .range = vk.tileIndexBuffers[frame].size,
-    };
+        VkDescriptorBufferInfo tileIndexBufferInfo = {
+            .buffer = vk.tileIndexBuffers[frame].buffer,
+            .offset = 0,
+            .range = vk.tileIndexBuffers[frame].size,
+        };
 
 
-    VkDescriptorBufferInfo tileMetadataBufferInfo = {
-        .buffer = vk.tileMetadataBuffers[frame].buffer,
-        .offset = 0,
-        .range = vk.tileMetadataBuffers[frame].size,
-    };
+        VkDescriptorBufferInfo tileMetadataBufferInfo = {
+            .buffer = vk.tileMetadataBuffers[frame].buffer,
+            .offset = 0,
+            .range = vk.tileMetadataBuffers[frame].size,
+        };
 
-    VkDescriptorImageInfo fontInfo = {
-        .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        .imageView = vk.fontTexture.buffer.view,
-        .sampler = vk.fontTexture.sampler,
-    };
+        VkDescriptorImageInfo fontInfo = {
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            .imageView = vk.fontTexture.buffer.view,
+            .sampler = vk.fontTexture.sampler,
+        };
 
-    VkWriteDescriptorSet descWrite[] = {
-        {
-            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = vk.descriptorSets[frame],
-            .dstBinding = 0,
-            .dstArrayElement = 0,
-            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-            .descriptorCount = 1,
-            .pBufferInfo = &bufferInfo,
-            .pImageInfo = NULL,
-            .pTexelBufferView = NULL,
-        },
-        {
-            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = vk.descriptorSets[frame],
-            .dstBinding = 1,
-            .dstArrayElement = 0,
-            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            .descriptorCount = 1,
-            .pBufferInfo = &drawCmdListBufferInfo,
-            .pImageInfo = NULL,
-            .pTexelBufferView = NULL,
-        },
-        {
-            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = vk.descriptorSets[frame],
-            .dstBinding = 4,
-            .dstArrayElement = 0,
-            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            .descriptorCount = 1,
-            .pBufferInfo = &tileBufferInfo,
-            .pImageInfo = NULL,
-            .pTexelBufferView = NULL,
-        },
-        {
-            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = vk.descriptorSets[frame],
-            .dstBinding = 5,
-            .dstArrayElement = 0,
-            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            .descriptorCount = 1,
-            .pBufferInfo = &tileIndexBufferInfo,
-            .pImageInfo = NULL,
-            .pTexelBufferView = NULL,
-        },
-        {
-            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = vk.descriptorSets[frame],
-            .dstBinding = 3,
-            .dstArrayElement = 0,
-            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            .descriptorCount = 1,
-            .pBufferInfo = &tileMetadataBufferInfo,
-            .pImageInfo = NULL,
-            .pTexelBufferView = NULL,
-        },
-        {
-            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = vk.descriptorSets[frame],
-            .dstBinding = 2,
-            .dstArrayElement = 0,
-            .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .descriptorCount = 1,
-            .pImageInfo = &fontInfo,
-        },
-    };
+        VkDescriptorImageInfo colorInputInfo = {
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            .imageView = vk.intermediateImages[frame].view,
+            .sampler = VK_NULL_HANDLE,
+        };
 
-    vkUpdateDescriptorSets(vk.device, ArrayCount(descWrite), descWrite, 0, NULL);
+        VkWriteDescriptorSet descWrite[] = {
+            {
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = vk.descriptorSets2D[frame],
+                .dstBinding = 0,
+                .dstArrayElement = 0,
+                .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                .descriptorCount = 1,
+                .pBufferInfo = &bufferInfo,
+                .pImageInfo = NULL,
+                .pTexelBufferView = NULL,
+            },
+            {
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = vk.descriptorSets2D[frame],
+                .dstBinding = 1,
+                .dstArrayElement = 0,
+                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .descriptorCount = 1,
+                .pBufferInfo = &drawCmdListBufferInfo,
+                .pImageInfo = NULL,
+                .pTexelBufferView = NULL,
+            },
+            {
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = vk.descriptorSets2D[frame],
+                .dstBinding = 4,
+                .dstArrayElement = 0,
+                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .descriptorCount = 1,
+                .pBufferInfo = &tileBufferInfo,
+                .pImageInfo = NULL,
+                .pTexelBufferView = NULL,
+            },
+            {
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = vk.descriptorSets2D[frame],
+                .dstBinding = 5,
+                .dstArrayElement = 0,
+                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .descriptorCount = 1,
+                .pBufferInfo = &tileIndexBufferInfo,
+                .pImageInfo = NULL,
+                .pTexelBufferView = NULL,
+            },
+            {
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = vk.descriptorSets2D[frame],
+                .dstBinding = 3,
+                .dstArrayElement = 0,
+                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .descriptorCount = 1,
+                .pBufferInfo = &tileMetadataBufferInfo,
+                .pImageInfo = NULL,
+                .pTexelBufferView = NULL,
+            },
+            {
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = vk.descriptorSets2D[frame],
+                .dstBinding = 2,
+                .dstArrayElement = 0,
+                .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                .descriptorCount = 1,
+                .pImageInfo = &fontInfo,
+            },
+            {
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = vk.descriptorSets2D[frame],
+                .dstBinding = 6,
+                .dstArrayElement = 0,
+                .descriptorCount = 1,
+                .descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
+                .pImageInfo = &colorInputInfo,
+            },
+        };
+
+        vkUpdateDescriptorSets(vk.device, ArrayCount(descWrite), descWrite, 0, NULL);
+    }
+    {
+        VkDescriptorBufferInfo bufferInfo = {
+            .buffer = vk.mvpBuffers[frame].buffer,
+            .offset = 0,
+            .range = sizeof(MVP),
+        };
+
+        VkWriteDescriptorSet descWrite[] = {
+            {
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = vk.descriptorSets3D[frame],
+                .dstBinding = 0,
+                .dstArrayElement = 0,
+                .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                .descriptorCount = 1,
+                .pBufferInfo = &bufferInfo,
+                .pImageInfo = NULL,
+                .pTexelBufferView = NULL,
+            },
+        };
+
+        vkUpdateDescriptorSets(vk.device, ArrayCount(descWrite), descWrite, 0, NULL);
+    }
 }
 
 void CreateDescriptorSets() { // TODO: This will also change
     {
-        VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT] = { vk.descriptorSetLayout, vk.descriptorSetLayout, };
+        {
+            VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT] = { vk.descriptorSetLayout2D, vk.descriptorSetLayout2D, };
 
-        VkDescriptorSetAllocateInfo allocInfo = {
-            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-            .descriptorPool = vk.descriptorPool,
-            .descriptorSetCount = (s32)INFLIGHT_FRAME_COUNT,
-            .pSetLayouts = layouts,
-        };
+            VkDescriptorSetAllocateInfo allocInfo = {
+                .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                .descriptorPool = vk.descriptorPool,
+                .descriptorSetCount = (s32)INFLIGHT_FRAME_COUNT,
+                .pSetLayouts = layouts,
+            };
 
-        ArraySetLength(vk.descriptorSets, INFLIGHT_FRAME_COUNT);
-        if (vkAllocateDescriptorSets(vk.device, &allocInfo, vk.descriptorSets) != VK_SUCCESS) {
-            printf("Failed to allocate descriptor sets!\n");
-            DebugBreak();
+            ArraySetLength(vk.descriptorSets2D, INFLIGHT_FRAME_COUNT);
+            if (vkAllocateDescriptorSets(vk.device, &allocInfo, vk.descriptorSets2D) != VK_SUCCESS) {
+                printf("Failed to allocate descriptor sets!\n");
+                DebugBreak();
+            }
+        }
+        {
+            VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT] = { vk.descriptorSetLayout3D, vk.descriptorSetLayout3D, };
+
+            VkDescriptorSetAllocateInfo allocInfo = {
+                .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                .descriptorPool = vk.descriptorPool,
+                .descriptorSetCount = (s32)INFLIGHT_FRAME_COUNT,
+                .pSetLayouts = layouts,
+            };
+
+            ArraySetLength(vk.descriptorSets3D, INFLIGHT_FRAME_COUNT);
+            if (vkAllocateDescriptorSets(vk.device, &allocInfo, vk.descriptorSets3D) != VK_SUCCESS) {
+                printf("Failed to allocate descriptor sets!\n");
+                DebugBreak();
+            }
         }
 
         for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
             UpdateDescriptorSets(i);
         }
-    }
-}
-
-void R_CreateImageBuffer(VkDevice device, R_VK_ImageBuffer *imageBuffer) {
-    imageBuffer->device = device;
-
-    VkImageCreateInfo imageInfo = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-        .imageType = VK_IMAGE_TYPE_2D,
-        .extent.width = imageBuffer->width,
-        .extent.height = imageBuffer->height,
-        .extent.depth = 1,
-        .mipLevels = 1,
-        .arrayLayers = 1,
-        .format = imageBuffer->format,
-        .tiling = imageBuffer->tiling,
-        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-        .usage = imageBuffer->usage,
-        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        .samples = 1,
-    };
-
-    if (vkCreateImage(device, &imageInfo, NULL, &imageBuffer->image) != VK_SUCCESS) {
-        printf("Failed to create font image\n");
-        DebugBreak();
-    }
-
-    VkMemoryRequirements memRequirements;
-    vkGetImageMemoryRequirements(device, imageBuffer->image, &memRequirements);
-
-    VkMemoryAllocateInfo allocInfo = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = memRequirements.size,
-        .memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, imageBuffer->properties),
-    };
-
-    if (vkAllocateMemory(device, &allocInfo, NULL, &imageBuffer->memory) != VK_SUCCESS) {
-        printf("Failed to allocate font image memory\n");
-        DebugBreak();
-    }
-
-    vkBindImageMemory(vk.device, imageBuffer->image, imageBuffer->memory, 0);
-
-    VkImageViewCreateInfo createInfo = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-        .image = imageBuffer->image,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D,
-        .format = imageBuffer->format,
-        .subresourceRange = {
-            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-            .baseMipLevel = 0,
-            .levelCount = 1,
-            .baseArrayLayer = 0,
-            .layerCount = 1,
-        },
-    };
-
-    if (vkCreateImageView(device, &createInfo, NULL, &imageBuffer->view) != VK_SUCCESS) {
-        printf("Failed to create font image view\n");
-        DebugBreak();
-    }
-
-    imageBuffer->layout = VK_IMAGE_LAYOUT_UNDEFINED;
-}
-
-void R_TransitionImageBufferLayout(R_VK_ImageBuffer *imageBuffer, VkImageLayout layout) {
-    VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
-
-    VkImageMemoryBarrier barrier = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-        .oldLayout = imageBuffer->layout,
-        .newLayout = layout,
-        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = imageBuffer->image,
-        .subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-        .subresourceRange.baseMipLevel = 0,
-        .subresourceRange.levelCount = 1,
-        .subresourceRange.baseArrayLayer = 0,
-        .subresourceRange.layerCount = 1,
-        .srcAccessMask = 0,
-        .dstAccessMask = 0,
-    };
-
-    VkPipelineStageFlags srcStage = {0};
-    VkPipelineStageFlags dstStage = {0};
-
-    if (imageBuffer->layout == VK_IMAGE_LAYOUT_UNDEFINED && layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
-        barrier.srcAccessMask = 0;
-        barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-
-        srcStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
-        dstStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
-    } else if (imageBuffer->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL && layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
-        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-
-        srcStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
-        dstStage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-    } else {
-        printf("Unsupported layout transition\n");
-        DebugBreak();
-    }
-
-    vkCmdPipelineBarrier(commandBuffer, srcStage, dstStage, 0, 0, NULL, 0, NULL, 1, &barrier);
-
-    EndSingleTimeCommands(commandBuffer);
-    
-    imageBuffer->layout = layout;
-}
-
-void R_CopyBufferToImageBuffer(R_VK_Buffer buffer, R_VK_ImageBuffer imageBuffer) {
-    VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
-
-    VkBufferImageCopy region = {
-        .bufferOffset = 0,
-        .bufferRowLength = 0,
-        .bufferImageHeight = 0,
-        .imageSubresource = {
-            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-            .mipLevel = 0,
-            .baseArrayLayer = 0,
-            .layerCount = 1,
-        },
-        .imageOffset = { 0, 0, 0 },
-        .imageExtent = {
-            imageBuffer.width,
-            imageBuffer.height,
-            1
-        },
-    };
-
-    vkCmdCopyBufferToImage(commandBuffer, buffer.buffer, imageBuffer.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-
-    EndSingleTimeCommands(commandBuffer);
-}
-
-// You must set the buffer format, tiling, usage, props and width and height in the texture before creation
-void R_CreateTexture(VkDevice device, R_VK_Texture *texture, void *bitmap, size_t pixelSize) {
-    texture->device = device;
-
-    R_VK_Buffer stagingBuffer;
-    stagingBuffer.size = texture->buffer.width * texture->buffer.height * pixelSize;
-    stagingBuffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    stagingBuffer.properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    R_CreateBuffer(device, &stagingBuffer, true);
-
-    memcpy(stagingBuffer.mapped, bitmap, stagingBuffer.size);
-    
-    R_CreateImageBuffer(device, &texture->buffer);
-
-    R_TransitionImageBufferLayout(&texture->buffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    R_CopyBufferToImageBuffer(stagingBuffer, texture->buffer);
-    R_TransitionImageBufferLayout(&texture->buffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
-    R_DestroyBuffer(stagingBuffer);
-
-    VkPhysicalDeviceProperties properties;
-    vkGetPhysicalDeviceProperties(vk.physicalDevice, &properties);
-
-    // TODO: Expose this
-    VkSamplerCreateInfo samplerInfo = {
-        .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
-        .magFilter = VK_FILTER_LINEAR,
-        .minFilter = VK_FILTER_LINEAR,
-        .addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT,
-        .addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT,
-        .addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT,
-        .anisotropyEnable = VK_TRUE,
-        .maxAnisotropy = properties.limits.maxSamplerAnisotropy,
-        .borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK,
-        .unnormalizedCoordinates = VK_FALSE,
-        .compareEnable = VK_FALSE,
-        .compareOp = VK_COMPARE_OP_ALWAYS,
-        .mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
-        .mipLodBias = 0,
-        .minLod = 0,
-        .maxLod = 0,
-    };
-
-    if (vkCreateSampler(device, &samplerInfo, NULL, &texture->sampler) != VK_SUCCESS) {
-        printf("Failed to create font sampler!\n");
-        DebugBreak();
     }
 }
 
@@ -2055,8 +1907,8 @@ void RendererEnd(void) { // TODO: Cleanup, currently we leak a ton o stuff
     ArrayFree(vk.uniformBuffers);
 
     vkDestroyDescriptorPool(vk.device, vk.descriptorPool, NULL);
-    ArrayFree(vk.descriptorSets);
-    vkDestroyDescriptorSetLayout(vk.device, vk.descriptorSetLayout, NULL);
+    ArrayFree(vk.descriptorSets2D);
+    vkDestroyDescriptorSetLayout(vk.device, vk.descriptorSetLayout2D, NULL);
     
     R_DestroyBuffer(vk.indexBuffer);
     R_DestroyBuffer(vk.vertexBuffer);
@@ -2076,7 +1928,7 @@ void RendererEnd(void) { // TODO: Cleanup, currently we leak a ton o stuff
     ArrayFree(vk.swapchainFramebuffers);
     ArrayFree(vk.swapChainImageViews);
 
-    R_DestroyPipeline(vk.pipeline);
+    R_DestroyPipeline(vk.pipeline2D);
     vkDestroyRenderPass(vk.device, vk.renderPass, NULL);
 
     vkDestroyDevice(vk.device, NULL);

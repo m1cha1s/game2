@@ -36,6 +36,10 @@ f32 Vector2Mag(Vector2 a);
 Vector2 Vector2Abs(Vector2 a);
 Vector2 Vector2Sign(Vector2 a);
 
+typedef struct Vector3 {
+    f32 x, y, z;
+} Vector3;
+
 typedef struct Vector4 {
     f32 x, y, z, w;
 } Vector4;

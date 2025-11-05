@@ -28,15 +28,6 @@ typedef struct {
 } R_VK_Texture;
 
 typedef struct {
-    R_VK_Texture color;
-    R_VK_Texture depth;
-    VkFramebuffer framebuffer;
-    VkFormat format;
-
-    int width, height;
-} R_VK_Framebuffer;
-
-typedef struct {
     VkDevice device;
 
     VkDeviceSize size;
@@ -64,6 +55,16 @@ typedef struct {
 typedef struct {
     int asd;
 } R_VK_Renderpass;
+
+typedef struct {
+    Vector3 pos;
+    Vector2 uv;
+    Vector4 color;
+} Vertex3D;
+
+typedef struct {
+    f32 a;
+} MVP;
 
 VkResult CreateWindowSurface(VkInstance instance, const VkAllocationCallbacks *allocator, VkSurfaceKHR *surface);
 
