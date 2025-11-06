@@ -7,8 +7,14 @@ layout(location = 2) in vec4 a_color;
 layout(location = 0) out vec2 uv;
 layout(location = 1) out vec4 color;
 
+layout(binding=0) uniform uMVP {
+    mat4 model;
+    mat4 view;
+    mat4 projection;
+};
+
 void main() {
-    gl_Position = vec4(a_pos, 1);
+    gl_Position = projection * view * model * vec4(a_pos, 1);
 
     uv = a_uv;
     color = a_color;

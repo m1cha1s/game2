@@ -5,6 +5,10 @@
 #include <math.h>
 #include <stdio.h>
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846f
+#endif
+
 Vector2 pos = {0};
 
 UIState state = {0};
@@ -20,6 +24,15 @@ f32 fontSize = 30;
 
 void GameUpdateAndRender(FrameInfo *info) {
     if (info->deltaTime) fps = (fps + 1/info->deltaTime)/2;
+
+    double time = (double)info->currentTimeNs/1e9;
+
+
+    Matrix4x4 projection = Matrix4x4Perspective(M_PI/180.f*90.f, 10000, 0, info->resolution.x, info->resolution.y);
+    Matrix4x4 translation = Matrix4x4Translation(sin(time), cos(time*4.4), cos(time)+10);
+
+    SetModelMatrix(translation);
+    SetProjectionMatrix(projection);
 
     Vector2 dims = info->resolution;
     /* dims.x /= 2; */

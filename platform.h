@@ -47,6 +47,15 @@ typedef struct Vector4 {
 Vector4 Vector4Lerp(Vector4 a, Vector4 b, f32 t);
 Vector4 Vector42DLerp(Vector4 a, Vector4 b, Vector4 c, Vector4 d, Vector2 t);
 
+typedef struct {
+    float x[4][4];
+} Matrix4x4;
+
+Matrix4x4 Matrix4x4Ident(void);
+Matrix4x4 Matrix4x4Perspective(float fov, float zfar, float znear, float width, float height);
+Matrix4x4 Matrix4x4Translation(float x, float y, float z);
+Matrix4x4 Matrix4x4TranslationV(Vector3 translation);
+
 #ifndef true
 #define true 1
 #endif

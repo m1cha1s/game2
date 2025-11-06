@@ -63,7 +63,9 @@ typedef struct {
 } Vertex3D;
 
 typedef struct {
-    f32 a;
+    Matrix4x4 model;
+    Matrix4x4 view;
+    Matrix4x4 projection;
 } MVP;
 
 VkResult CreateWindowSurface(VkInstance instance, const VkAllocationCallbacks *allocator, VkSurfaceKHR *surface);

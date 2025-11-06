@@ -56,7 +56,7 @@ void R_DestroyBuffer(R_VK_Buffer buffer) {
 }
 
 void R_ReallocBuffer(R_VK_Buffer *buffer) {
-    b32 wasMapped = !buffer->mapped;
+    b32 wasMapped = !!buffer->mapped;
     R_DestroyBuffer(*buffer);
     R_CreateBuffer(buffer->device, buffer, wasMapped);
 }
@@ -134,6 +134,12 @@ void R_CreateImageBuffer(VkDevice device, R_VK_ImageBuffer *imageBuffer) {
     }
 
     imageBuffer->layout = VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
+void R_DestroyImageBuffer(R_VK_ImageBuffer imageBuffer) {
+    vkDestroyImageView(imageBuffer.device, imageBuffer.view, NULL);
+    vkDestroyImage(imageBuffer.device, imageBuffer.image, NULL);
+    vkFreeMemory(imageBuffer.device, imageBuffer.memory, NULL);
 }
 
 void R_TransitionImageBufferLayout(R_VK_ImageBuffer *imageBuffer, VkImageLayout layout) {
@@ -345,8 +351,14 @@ void R_CreatePipeline(VkDevice device, R_VK_Pipeline *pipeline, VkRenderPass ren
     // Depth and stencil goes here
 
     VkPipelineColorBlendAttachmentState colorBlendAttachment = {
+        .blendEnable = VK_TRUE,
+        .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,
+        .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        .colorBlendOp = VK_BLEND_OP_ADD,
+        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+        .dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
+        .alphaBlendOp = VK_BLEND_OP_ADD,
         .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
-        .blendEnable = VK_FALSE,
     };
 
     VkPipelineColorBlendStateCreateInfo colorBlendingInfo = {

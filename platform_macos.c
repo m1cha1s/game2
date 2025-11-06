@@ -61,6 +61,7 @@ assert(false)
 #include <QuartzCore/CAMetalLayer.h>
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_metal.h>
+#include <vulkan/vulkan_macos.h>
 
 #include <IOKit/hid/IOHIDManager.h>
 #include <IOKit/hid/IOHIDKeys.h>
@@ -308,19 +309,27 @@ VkResult CreateWindowSurface(VkInstance instance, const VkAllocationCallbacks *a
 
     PFN_vkCreateMetalSurfaceEXT vkCreateMetalSurfaceEXT;
     vkCreateMetalSurfaceEXT = (PFN_vkCreateMetalSurfaceEXT)vkGetInstanceProcAddr(instance, "vkCreateMetalSurfaceEXT");
-    if (!vkCreateMetalSurfaceEXT) {
-        printf("Vulkan instance missing VK_EXT_metal_surface extension\n");
-        return VK_ERROR_EXTENSION_NOT_PRESENT;
+    if (vkCreateMetalSurfaceEXT) {
+        VkMetalSurfaceCreateInfoEXT sci = {
+            .sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT,
+            .pLayer = vkLayer,
+        };
+
+        return vkCreateMetalSurfaceEXT(instance, &sci, allocator, surface);
     }
 
-    VkMetalSurfaceCreateInfoEXT sci = {
-        .sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT,
-        .pLayer = vkLayer,
-    };
+    PFN_vkCreateMacOSSurfaceMVK vkCreateMacOSSurfaceMVK;
+    vkCreateMacOSSurfaceMVK = (PFN_vkCreateMacOSSurfaceMVK)vkGetInstanceProcAddr(instance, "vkCreateMacOSSurfaceMVK");
 
-    err = vkCreateMetalSurfaceEXT(instance, &sci, allocator, surface);
+    if (vkCreateMacOSSurfaceMVK) {
+        VkMacOSSurfaceCreateInfoMVK createInfo = {
+            .sType = VK_STRUCTURE_TYPE_MACOS_SURFACE_CREATE_INFO_MVK,
+            .pView = view,
+        };
+        return vkCreateMacOSSurfaceMVK(instance, &createInfo, allocator, surface);
+    }
 
-    return err;
+    return VK_ERROR_EXTENSION_NOT_PRESENT;
 }
 
 static void AddHIDElements(CFArrayRef array, OSX_GamepadData *gamepad);

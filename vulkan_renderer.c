@@ -173,6 +173,7 @@ struct {
 
     VkDescriptorPool descriptorPool;
 
+    MVP mvp;
     R_VK_Buffer *mvpBuffers;
     R_VK_Buffer *uniformBuffers;
 
@@ -656,6 +657,7 @@ void CleanupSwapchain() {
     }
 
     for (usize i = 0; i < ArrayLen(vk.swapChainImageViews); ++i) {
+        R_DestroyImageBuffer(vk.intermediateImages[i]);
         vkDestroyImageView(vk.device, vk.swapChainImageViews[i], NULL);
     }
 
@@ -663,12 +665,9 @@ void CleanupSwapchain() {
 }
 
 void RecreateSwapchain() {
-    // printf("\n\nRecreating swapchain\n\n\n");
-
     vkDeviceWaitIdle(vk.device);
 
     CleanupSwapchain();
-
     CreateSwapchain();
     CreateImageViews();
     CreateFramebuffers();
@@ -845,37 +844,56 @@ void CreateInstance() {
             .apiVersion = VK_API_VERSION_1_0,
     };
 
-    // TODO: Move to the platform layer
-    const char *extensions[] = {
-            "VK_KHR_surface",
-            "VK_EXT_metal_surface",
-            "VK_KHR_get_physical_device_properties2",
-            VK_EXT_DEBUG_UTILS_EXTENSION_NAME,
-            VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME,
-    };
-    usize extensionCount = ArrayCount(extensions);
+    const char *baseExtensions[] = {
+        "VK_KHR_surface",
+        "VK_MVK_macos_surface",
 
-    if (!CheckValidationLayerSupport()) {
-        printf("Sad validation layer check:(\n");
-        DebugBreak();
+#ifdef VK_VALIDATION
+        "VK_KHR_get_physical_device_properties2",
+        VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME,
+#endif
+    };
+
+    const char **extensions = NULL;
+    const char **enabledLayers = NULL;
+
+    for (size_t i = 0; i < ArrayCount(baseExtensions); ++i) {
+        ArrayPush(extensions, baseExtensions[i]);
     }
-    
+
     VkDebugUtilsMessengerCreateInfoEXT createDebugInfo = {
         .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
         .messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
         .messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,
         .pfnUserCallback = VKDebugCallback,
     };
+
+    void *debugLayer = NULL;
+
+    if (!CheckValidationLayerSupport()) {
+        printf("Sad validation layer check:(\n");
+        /* DebugBreak(); */
+    } else {
+        ArrayPush(extensions, VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        for (int i = 0; i < ArrayCount(validationLayers); ++i) {
+            ArrayPush(enabledLayers, validationLayers[i]);
+        }
+        debugLayer = &createDebugInfo;
+    }
     
     VkInstanceCreateInfo createInfo = {
             .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
             .pApplicationInfo = &info,
-            .enabledExtensionCount = extensionCount,
+            .enabledExtensionCount = ArrayLen(extensions),
             .ppEnabledExtensionNames = extensions,
-            .enabledLayerCount = ArrayCount(validationLayers),
-            .ppEnabledLayerNames = validationLayers,
+            .enabledLayerCount = ArrayLen(enabledLayers),
+            .ppEnabledLayerNames = enabledLayers,
+#ifndef VK_VALIDATION
+            .flags = 0,
+#else
             .flags = VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR,
-            .pNext = &createDebugInfo,
+#endif
+            .pNext = debugLayer,
     };
 
     VkResult result;
@@ -1546,6 +1564,10 @@ void RendererBegin(void) {
     vk.tileMetadata.tileMaskGain = 5;
     vk.tileMetadata.tileMaskOpacity = 0.5;
 
+    vk.mvp.model      = Matrix4x4Ident();
+    vk.mvp.view       = Matrix4x4Ident();
+    vk.mvp.projection = Matrix4x4Ident();
+
     CreateInstance();
     CreateSurface();
     PickPhysicalDevice();    
@@ -1583,6 +1605,8 @@ void UpdateUniformBuffer() {
     Vector2 resolution = {width, height};
 
     MemoryCopy(&resolution, vk.uniformBuffers[vk.currentFrame].mapped, sizeof(resolution));
+
+    memcpy(vk.mvpBuffers[vk.currentFrame].mapped, &vk.mvp, sizeof(vk.mvp));
 }
 
 static u64 HashXY(u32 x, u32 y) {
@@ -2127,3 +2151,16 @@ void SetTileMaskGain(f32 gain) {
 void SetTileMaskOpacity(f32 opacity) {
     vk.tileMetadata.tileMaskOpacity = opacity;
 }
+
+void SetModelMatrix(Matrix4x4 m) {
+    vk.mvp.model = m;
+}
+
+void SetViewMatrix(Matrix4x4 m) {
+    vk.mvp.view = m;
+}
+
+void SetProjectionMatrix(Matrix4x4 m) {
+    vk.mvp.projection = m;
+}
+

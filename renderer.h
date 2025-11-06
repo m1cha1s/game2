@@ -10,6 +10,10 @@ void RendererSubmitFrame();
 
 #include "renderer_defines.h"
 
+void SetModelMatrix(Matrix4x4 m);
+void SetViewMatrix(Matrix4x4 m);
+void SetProjectionMatrix(Matrix4x4 m);
+
 void SetTileMaskEn(b32 en);
 void SetTileMaskGain(f32 gain);
 void SetTileMaskOpacity(f32 opacity);

@@ -214,3 +214,37 @@ String TempStringFmt(const char *fmt, ...) {
 
     return S(buffer);
 }
+
+Matrix4x4 Matrix4x4Ident(void) {
+    return (Matrix4x4){
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1,
+    };
+}
+
+Matrix4x4 Matrix4x4Perspective(float fov, float zfar, float znear, float width, float height) {
+    float f = 1.f/tan(fov/2);
+    float a = width/height;
+
+    return (Matrix4x4) {
+        f/a, 0, 0, 0,
+        0, f, 0, 0,
+        0, 0, (zfar)/(zfar-znear), 1,
+        0, 0, (zfar*znear)/(znear-zfar), 0,
+    };
+}
+
+Matrix4x4 Matrix4x4Translation(float x, float y, float z) {
+    return Matrix4x4TranslationV((Vector3){x,y,z});
+}
+
+Matrix4x4 Matrix4x4TranslationV(Vector3 translation) {
+    return (Matrix4x4){
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        translation.x, translation.y, translation.z, 1,
+    };
+}

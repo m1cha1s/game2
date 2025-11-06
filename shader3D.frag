@@ -6,5 +6,5 @@ layout(location = 1) in vec4 color;
 layout(location = 0) out vec4 fragColor;
 
 void main() {
-    fragColor = vec4(uv.xy, 0, 1);
+    fragColor = vec4(color.xyz, uv.x);
 }
