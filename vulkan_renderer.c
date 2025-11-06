@@ -147,7 +147,7 @@ struct {
 
     VkImageView *swapChainImageViews;
     
-    R_VK_ImageBuffer *intermediateImages;
+    R_VK_ImageBuffer intermediateImages;
     R_VK_ImageBuffer *depthBuffer;
 
     VkRenderPass renderPass;
@@ -530,10 +530,12 @@ void CreateSwapchain() {
     VkPresentModeKHR presentMode = ChooseSwapPresentMode(swapChainSupport.presentModes);
     VkExtent2D extent = ChooseSwapExtent(swapChainSupport.capabilities);
 
-    u32 imageCount = swapChainSupport.capabilities.minImageCount + 1;
-    if (swapChainSupport.capabilities.maxImageCount > 0 && imageCount > swapChainSupport.capabilities.maxImageCount) {
-        imageCount = swapChainSupport.capabilities.maxImageCount;
-    }
+    /* u32 imageCount = swapChainSupport.capabilities.minImageCount + 1; */
+    /* if (swapChainSupport.capabilities.maxImageCount > 0 && imageCount > swapChainSupport.capabilities.maxImageCount) { */
+        /* imageCount = swapChainSupport.capabilities.maxImageCount; */
+    /* } */
+
+    u32 imageCount = Clamp(swapChainSupport.capabilities.minImageCount, INFLIGHT_FRAME_COUNT, swapChainSupport.capabilities.maxImageCount);
 
     VkSwapchainCreateInfoKHR swapchainCreateInfo = {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
@@ -609,9 +611,17 @@ void CreateImageViews() {
         vk.swapChainImageViews[i] = CreateImageView(vk.swapChainImages[i], vk.swapChainImageFormat);
     }
 
-    ArraySetLength(vk.intermediateImages, ArrayLen(vk.swapChainImageViews));
+    /* ArraySetLength(vk.intermediateImages, ArrayLen(vk.swapChainImageViews)); */
     ArraySetLength(vk.depthBuffer, ArrayLen(vk.swapChainImageViews));
 
+    vk.intermediateImages.width = vk.swapChainExtent.width;
+    vk.intermediateImages.height = vk.swapChainExtent.height;
+    vk.intermediateImages.format = VK_FORMAT_R8G8B8A8_SRGB;
+    vk.intermediateImages.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+    vk.intermediateImages.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    R_CreateImageBuffer(vk.device, &vk.intermediateImages);
+
+/*
     for (int i = 0; i < ArrayLen(vk.swapChainImages); ++i) {
         vk.intermediateImages[i].width = vk.swapChainExtent.width;
         vk.intermediateImages[i].height = vk.swapChainExtent.height;
@@ -621,7 +631,7 @@ void CreateImageViews() {
         R_CreateImageBuffer(vk.device, &vk.intermediateImages[i]);
 
         // TODO: Initialize the depth buffer;
-    }
+        }*/
 }
 
 void CreateFramebuffers() {
@@ -630,7 +640,7 @@ void CreateFramebuffers() {
     for (usize i = 0; i < ArrayLen(vk.swapChainImageViews); ++i) {
         VkImageView attachments[] = {
             vk.swapChainImageViews[i],
-            vk.intermediateImages[i].view,
+            vk.intermediateImages.view,
             /* vk.depthBuffer[i].view, */ // TODO
         };
 
@@ -657,9 +667,10 @@ void CleanupSwapchain() {
     }
 
     for (usize i = 0; i < ArrayLen(vk.swapChainImageViews); ++i) {
-        R_DestroyImageBuffer(vk.intermediateImages[i]);
         vkDestroyImageView(vk.device, vk.swapChainImageViews[i], NULL);
     }
+
+    R_DestroyImageBuffer(vk.intermediateImages);
 
     vkDestroySwapchainKHR(vk.device, vk.swapchain, NULL);
 }
@@ -1387,7 +1398,7 @@ void UpdateDescriptorSets(u32 frame) { // NOTE: This will also change, become mo
 
         VkDescriptorImageInfo colorInputInfo = {
             .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            .imageView = vk.intermediateImages[frame].view,
+            .imageView = vk.intermediateImages.view,
             .sampler = VK_NULL_HANDLE,
         };
 
@@ -1497,7 +1508,10 @@ void UpdateDescriptorSets(u32 frame) { // NOTE: This will also change, become mo
 void CreateDescriptorSets() { // TODO: This will also change
     {
         {
-            VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT] = { vk.descriptorSetLayout2D, vk.descriptorSetLayout2D, };
+            VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT];
+            for (int i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+                layouts[i] = vk.descriptorSetLayout2D;
+            }
 
             VkDescriptorSetAllocateInfo allocInfo = {
                 .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
@@ -1513,7 +1527,11 @@ void CreateDescriptorSets() { // TODO: This will also change
             }
         }
         {
-            VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT] = { vk.descriptorSetLayout3D, vk.descriptorSetLayout3D, };
+            VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT];
+            for (int i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+                layouts[i] = vk.descriptorSetLayout3D;
+            }
+
 
             VkDescriptorSetAllocateInfo allocInfo = {
                 .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
@@ -1859,6 +1877,7 @@ void RendererSubmitFrame() { // TODO: Change, currently very hardcoded
 
     if (result == VK_ERROR_OUT_OF_DATE_KHR) {
         RecreateSwapchain();
+        RendererSubmitFrame();
         return;
     } else if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
         printf("Failed to acquire swapchain image\n");

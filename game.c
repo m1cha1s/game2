@@ -11,16 +11,58 @@
 
 Vector2 pos = {0};
 
-UIState state = {0};
+typedef struct {
+    UIState state;
+    UIStyle style;
 
-void GameInit(void) {
-    UIInit(&state, MB(1));
-    SetGlowColor(ColorFromHex(0xffffffff));
-    SetGlowDistance(20);
-}
+    b32 open;
+
+    Vector2 pos;
+    Vector2 dims;
+} UIWindow;
+
+UIWindow myWindow;
 
 f32 fps = 0;
 f32 fontSize = 30;
+
+void GameInit(void) {
+    SetGlowColor(ColorFromHex(0xffffffff));
+    SetGlowDistance(20);
+
+    myWindow = (UIWindow){
+        .style = {
+            .padding = {10, 10},
+            .roundness = {5,5,5,5},
+            .fontSize = fontSize,
+            .childGap = {10, 20},
+            .outlineWidth = 2,
+            .backgroundColor=ColorFromHex(0x181818aa),
+            .outlineColor=ColorFromHex(0x453d41FF),
+            .textColor=ColorFromHex(0xFFFFFFFF),
+            .radialSize = 20,
+            .checkBoxSize = 30
+        },
+        .dims = {600, 600},
+    };
+    
+    UIInit(&myWindow.state, MB(1));
+}
+
+UIWindow *currentWindow = NULL;
+
+void WindowBegin(UIWindow *window) {
+    currentWindow = window;
+
+    UIBegin(&currentWindow->state, currentWindow->pos, currentWindow->dims);
+    UISetStyle(currentWindow->style);
+}
+
+void WindowEnd(void) {
+    UIEnd();
+}
+
+#define WindowScope(windowptr) if ((windowptr)->open) DeferLoop(WindowBegin((windowptr)), WindowEnd())
 
 void GameUpdateAndRender(FrameInfo *info) {
     if (info->deltaTime) fps = (fps + 1/info->deltaTime)/2;
@@ -36,66 +78,73 @@ void GameUpdateAndRender(FrameInfo *info) {
 
     Vector2 dims = info->resolution;
     /* dims.x /= 2; */
+    
+    if (IsKeyPressed(KeyA)) myWindow.open = !myWindow.open;
 
-    UIBegin(&state, (Vector2){0, 0}, dims);
-    UISetStyle((UIStyle){.padding = {10, 10},
-                         /* .roundness = {10,10,10,10}, */
-            .roundness = {5,5,5,5},
-            .fontSize = fontSize,
-                         .childGap = {10, 20},
-                         .outlineWidth = 2,
-                         .backgroundColor=ColorFromHex(0x181818FF),
-                         .outlineColor=ColorFromHex(0x453d41FF),
-                         .textColor=ColorFromHex(0xFFFFFFFF),
-                         .radialSize = 20,
-                         .checkBoxSize = 30});
+    WindowScope(&myWindow) {
+    
+        UITextEx(S("FPS meter"), TempStringFmt("FPS: %.02f\n", fps));
 
-    UITextEx(S("FPS meter"), TempStringFmt("FPS: %.02f\n", fps));
+        UIPushParent(UIContainerGrow(S("container"), UIFlagsLayoutH | UIFlagsAlignCenter));
 
-    UIPushParent(UIContainerGrow(S("container"), UIFlagsLayoutH | UIFlagsAlignCenter));
+        UITextEx(S("testMessage"), S("Hel\nlo"));
+        UITextEx(S("testMessage2"), S("Bye"));
+        UITextEx(S("testMessage3"), S("Byae"));
+        UITextEx(S("testMessage4"), S("Byasde"));
+        UITextEx(S("testMessage5"), S("Byasde"));
 
-    UITextEx(S("testMessage"), S("Hel\nlo"));
-    UITextEx(S("testMessage2"), S("Bye"));
-    UITextEx(S("testMessage3"), S("Byae"));
-    UITextEx(S("testMessage4"), S("Byasde"));
-    UITextEx(S("testMessage5"), S("Byasde"));
-
-    UIPopParent();
+        UIPopParent();
 
 //    UIPushParent(UIContainerFit(S("container2"), UIFlagsDrawBackground));
 
-    if (UIButton(S("button"), S("Test"))) {
-        printf("The auto button works:)\n");
+        if (UIButton(S("button"), S("Test"))) {
+            printf("The auto button works:)\n");
+        }
+
+        if (UIButton(S("button2"), S("Test2"))) {
+            printf("The auto button works2:)\n");
+        }
+
+        String tinput = UITextField(S("textInput"));
+
+        UITextEx(S("textInputResult"), tinput);
+
+        UIPushParent(UIContainerGrow(S("container2"), UIFlagsLayoutH | UIFlagsAlignCenter));
+
+        Vector2 value = UI2DPicker(S("picker"), 200,
+                                   ColorFromHex(0xff0000ff),
+                                   ColorFromHex(0x00ff00ff),
+                                   ColorFromHex(0x0000ffff),
+                                   ColorFromHex(0x000000ff));
+
+        Vector4 color = Vector42DLerp(ColorFromHex(0xff0000ff),
+                                      ColorFromHex(0x00ff00ff),
+                                      ColorFromHex(0x0000ffff),
+                                      ColorFromHex(0x000000ff), value);
+
+        UIPushParent(UIContainerGrow(S("container3"), UIFlagsAlignCenter));
+
+        UIPushParent(UIContainerGrow(S("container4"), UIFlagsLayoutH | UIFlagsAlignCenter));
+
+        if (UICheckBox(S("checkbox"))) {
+            UIText(S("Checkboxing"));
+        }
+
+        UIPopParent();
+
+        UIPushParent(UIContainerGrow(S("container5"), UIFlagsLayoutH | UIFlagsAlignCenter));
+
+        UIText(S("Tile Mask Enable:"));
+        SetTileMaskEn(UICheckBox(S("tileMask")));
+
+        UIPopParent();
+        UIPopParent();
+        UIPopParent();
+    
+        if (UIButton(S("Set glow color button"), S("Set glow color"))) {
+            SetGlowColor(color);
+        }
     }
-
-    if (UIButton(S("button2"), S("Test2"))) {
-        printf("The auto button works2:)\n");
-    }
-
-    String tinput = UITextField(S("textInput"));
-
-    UITextEx(S("textInputResult"), tinput);
-
-    UIPushParent(UIContainerGrow(S("container2"), UIFlagsLayoutH | UIFlagsAlignCenter));
-
-    Vector2 value = UI2DPicker(S("picker"), 200, ColorFromHex(0xff0000ff), ColorFromHex(0x00ff00ff), ColorFromHex(0x0000ffff),
-               ColorFromHex(0x000000ff));
-
-    Vector4 color = Vector42DLerp(ColorFromHex(0xff0000ff), ColorFromHex(0x00ff00ff), ColorFromHex(0x0000ffff),
-                                  ColorFromHex(0x000000ff), value);
-
-    if (UICheckBox(S("checkbox"))) {
-        UIText(S("Checkboxing"));
-    }
-
-    // UIText(S("Tile Mask Enable:"));
-    // SetTileMaskEn(UICheckBox(S("tileMask")));
-    if (IsKeyPressed(KeyT)) SetTileMaskEn(true);
-    if (IsKeyPressed(KeyEscape)) SetTileMaskEn(false);
-
-    UIPopParent();
-
-    UIEnd();
 
     RendererSubmitFrame();
 

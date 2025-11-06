@@ -89,6 +89,7 @@ Matrix4x4 Matrix4x4TranslationV(Vector3 translation);
 #define MemoryCopy(from, to, size) memmove((to), (from), (size))
 #define OffsetOf(s, m) (usize)(&(((s*)0)->m))
 #define Align(n) __attribute__((aligned(n)))
+#define DeferLoop(begin, end) for (int _i_ = ((begin), 0); !_i_; _i_ += 1, (end))
 usize CStringLength(const char *cstr);
 
 #define DLLPushBackNP(first, last, node, next, prev) (((first)==0?((first)=(last)=(node)):((last)->next=(node),(node)->prev=(last),(last)=(node))),(node)->next=NULL)
@@ -118,7 +119,7 @@ void *ArrayGrowf(void *data, usize elemSize, usize addCount);
 #define ArrayPop(arr) (--ArrayHdr(arr)->length, (arr)[ArrayHdr(arr)->length])
 #define ArrayInsert(arr, idx, v) (ArrayMaybeGrow(arr, 1), MemoryCopy((arr)+(idx), (arr)+(idx)+1, ArrayHdr(arr)->length-(idx)), ++ArrayHdr(arr)->length, (arr)[(idx)]=(v))
 #define ArrayRemove(arr, idx) (MemoryCopy((arr)+(idx)+1, (arr)+(idx), ArrayHdr(arr)->length-(idx)), --ArrayHdr(arr)->length)
-#define ArraySetLength(arr, len) (ArrayLen(arr) < (len) ? ArrayMaybeGrow((arr), (len)-ArrayLen(arr)), ArrayHdr(arr)->length = (len), 0 : (ArrayHdr(arr)->length = (len)))
+#define ArraySetLength(arr, len) (ArrayLen(arr) < (len) ? ArrayMaybeGrow((arr), (len)-ArrayLen(arr)), ArrayHdr(arr)->length = (len), 0 : ((arr) ? (ArrayHdr(arr)->length = (len)) : 0))
 #define ArrayMaybeGrow(arr, n) (ArrayLen(arr) + (n) > ArrayCap(arr) ? (arr) = ArrayGrowf((arr), sizeof(*(arr)), (n)), 0 : 0)
 #define ArrayFree(arr) ((arr) ? MemoryRelease(ArrayHdr(arr), sizeof(*(arr))*ArrayCap(arr) + sizeof(ArrayHeader)), 0 : 0)
 

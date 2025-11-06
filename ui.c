@@ -70,6 +70,8 @@ void UIBegin(UIState *state, Vector2 pos, Vector2 dims) {
 //    rootNode->dims[UIDimAxisY].kind = UIDimPixels;
 //    rootNode->dims[UIDimAxisY].size = dims.y;
 
+    currentState->root->flags |= UIFlagsDrawBackground;
+
     currentState->root->pos[UIDimAxisX] = pos.x;
     currentState->root->pos[UIDimAxisY] = pos.y;
 
