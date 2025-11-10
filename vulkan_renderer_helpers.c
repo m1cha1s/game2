@@ -567,6 +567,6 @@ void R_CreateDescriptorSets(VkDevice device, R_VK_DescriptorSet **sets, size_t s
         }
     }
     
-    R_UpdateDescriptorSets(device, sets, setCount);
+    /* R_UpdateDescriptorSets(device, sets, setCount); */
 }
 

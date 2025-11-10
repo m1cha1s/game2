@@ -617,18 +617,7 @@ void CreateImageViews() {
     vk.intermediateImages.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
     vk.intermediateImages.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     R_CreateImageBuffer(vk.device, &vk.intermediateImages);
-
-/*
-    for (int i = 0; i < ArrayLen(vk.swapChainImages); ++i) {
-        vk.intermediateImages[i].width = vk.swapChainExtent.width;
-        vk.intermediateImages[i].height = vk.swapChainExtent.height;
-        vk.intermediateImages[i].format = VK_FORMAT_R8G8B8A8_SRGB;
-        vk.intermediateImages[i].usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
-        vk.intermediateImages[i].properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-        R_CreateImageBuffer(vk.device, &vk.intermediateImages[i]);
-
-        // TODO: Initialize the depth buffer;
-        }*/
+    vk.intermediateImages.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; // Note: this is a hack
 }
 
 void CreateFramebuffers() {
@@ -750,8 +739,6 @@ void CreateDescriptorSets() {
     R_CreateDescriptorPool(vk.device, &vk.descriptorPool, sets, ArrayCount(sets));
     R_CreateDescriptorSets(vk.device, sets, ArrayCount(sets), vk.descriptorPool);
 }
-
-void CreateDescriptorSetLayout() {}
 
 void CreatePipeline() {
     {
@@ -1656,7 +1643,6 @@ void RendererSubmitFrame() { // TODO: Change, currently very hardcoded
 
     u32 imageIndex;
     VkResult result = vkAcquireNextImageKHR(vk.device, vk.swapchain, UINT64_MAX, vk.imageAvailableSemaphores[vk.currentFrame], VK_NULL_HANDLE, &imageIndex);
-
     UpdateDescriptorSets(vk.currentFrame);
 
     if (result == VK_ERROR_OUT_OF_DATE_KHR) {
