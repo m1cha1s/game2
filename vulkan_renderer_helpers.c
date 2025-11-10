@@ -412,3 +412,161 @@ void R_CreatePipeline(VkDevice device, R_VK_Pipeline *pipeline, VkRenderPass ren
     vkDestroyShaderModule(device, fragShaderModule, NULL);
 }
 
+void R_CreateDescriptorSetLayouts(VkDevice device, R_VK_DescriptorSet **sets, size_t setCount) {
+    for (size_t set = 0; set < setCount; ++set) {
+        VkDescriptorSetLayoutBinding *bindings = ArenaAlloc(&scratchSpace, sizeof(VkDescriptorSetLayoutBinding)*ArrayLen(sets[set]->descriptors));
+        
+        for (size_t i = 0; i < ArrayLen(sets[set]->descriptors); ++i) {
+            bindings[i].binding = sets[set]->descriptors[i].binding;
+            bindings[i].descriptorType = sets[set]->descriptors[i].type;
+            bindings[i].descriptorCount = 1;
+            bindings[i].stageFlags = sets[set]->descriptors[i].stageFlags;
+        }
+
+        VkDescriptorSetLayoutCreateInfo createInfo = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+            .bindingCount = ArrayLen(sets[set]->descriptors),
+            .pBindings = bindings,
+        };
+
+        if (vkCreateDescriptorSetLayout(device, &createInfo, NULL, &sets[set]->layout) != VK_SUCCESS) {
+            printf("Failed to create set layout!\n");
+            DebugBreak();
+        }
+    }
+}
+
+void R_CreateDescriptorPool(VkDevice device, VkDescriptorPool *pool, R_VK_DescriptorSet **sets, size_t setCount) {
+    VkDescriptorPoolSize *sizes = NULL;
+
+    for (size_t set = 0; set < setCount; ++set) {
+        for (int i = 0; i < ArrayLen(sets[set]->descriptors); ++i) {
+            int j = 0;
+            b32 found = false;
+            for (; j < ArrayLen(sizes); ++j) {
+                if (sizes[j].type == sets[set]->descriptors[i].type) {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (found) {
+                sizes[j].descriptorCount += 1;
+            } else {
+                VkDescriptorPoolSize size = {
+                    .type = sets[set]->descriptors[i].type,
+                    .descriptorCount = 1,
+                };
+                ArrayPush(sizes, size);
+            }
+        }
+    }
+
+    VkDescriptorPoolCreateInfo createInfo = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .poolSizeCount = ArrayLen(sizes),
+        .pPoolSizes = sizes,
+        .maxSets = setCount,
+    };
+
+    if (vkCreateDescriptorPool(device, &createInfo, NULL, pool) != VK_SUCCESS) {
+        printf("Failed to create descriptor pool!\n");
+        DebugBreak();
+    }
+
+    ArrayFree(sizes);
+}
+
+void R_UpdateDescriptorSets(VkDevice device, R_VK_DescriptorSet **sets, size_t setCount) {
+    static VkWriteDescriptorSet *writes = NULL;
+
+    for (size_t set = 0; set < setCount; ++set) {
+        for (size_t i = 0; i < ArrayLen(sets[set]->descriptors); ++i) {
+            switch (sets[set]->descriptors[i].type) {
+            case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+            case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER: {
+                VkDescriptorBufferInfo *bufferInfo = ArenaAlloc(&scratchSpace, sizeof(VkDescriptorBufferInfo));
+                memset(bufferInfo, 0, sizeof(*bufferInfo));
+                bufferInfo->buffer = sets[set]->descriptors[i].buffer->buffer;
+                bufferInfo->offset = 0;
+                bufferInfo->range = sets[set]->descriptors[i].buffer->size;
+
+                
+                VkWriteDescriptorSet write = {
+                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .dstSet = sets[set]->set,
+                    .dstBinding = sets[set]->descriptors[i].binding,
+                    .dstArrayElement = 0,
+                    .descriptorType = sets[set]->descriptors[i].type,
+                    .descriptorCount = 1,
+                    .pBufferInfo = bufferInfo,
+                };
+                
+                ArrayPush(writes, write);
+            } break;
+            case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: {
+                VkDescriptorImageInfo *imageInfo = ArenaAlloc(&scratchSpace, sizeof(VkDescriptorImageInfo));
+                memset(imageInfo, 0, sizeof(*imageInfo));
+                imageInfo->imageLayout = sets[set]->descriptors[i].texture->buffer.layout;
+                imageInfo->imageView = sets[set]->descriptors[i].texture->buffer.view;
+                imageInfo->sampler = sets[set]->descriptors[i].texture->sampler;
+                
+                VkWriteDescriptorSet write = {
+                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .dstSet = sets[set]->set,
+                    .dstBinding = sets[set]->descriptors[i].binding,
+                    .dstArrayElement = 0,
+                    .descriptorType = sets[set]->descriptors[i].type,
+                    .descriptorCount = 1,
+                    .pImageInfo = imageInfo,
+                };
+                
+                ArrayPush(writes, write);
+            } break;
+            case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT: {
+                VkDescriptorImageInfo *imageInfo = ArenaAlloc(&scratchSpace, sizeof(VkDescriptorImageInfo));
+                memset(imageInfo, 0, sizeof(*imageInfo));
+                imageInfo->imageLayout = sets[set]->descriptors[i].imageBuffer->layout;
+                imageInfo->imageView = sets[set]->descriptors[i].imageBuffer->view;
+                imageInfo->sampler = VK_NULL_HANDLE;
+                
+                VkWriteDescriptorSet write = {
+                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .dstSet = sets[set]->set,
+                    .dstBinding = sets[set]->descriptors[i].binding,
+                    .dstArrayElement = 0,
+                    .descriptorType = sets[set]->descriptors[i].type,
+                    .descriptorCount = 1,
+                    .pImageInfo = imageInfo,
+                };
+                
+                ArrayPush(writes, write);
+            } break;
+            default: DebugBreak();
+            }
+        }
+    }
+
+    vkUpdateDescriptorSets(device, ArrayLen(writes), writes, 0, NULL);
+    
+    ArraySetLength(writes, 0);
+}
+
+void R_CreateDescriptorSets(VkDevice device, R_VK_DescriptorSet **sets, size_t setCount, VkDescriptorPool pool) {
+    for (size_t i = 0; i < setCount; ++i) {
+        VkDescriptorSetAllocateInfo allocInfo = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = pool,
+            .descriptorSetCount = 1,
+            .pSetLayouts = &sets[i]->layout,
+        };
+
+        if (vkAllocateDescriptorSets(device, &allocInfo, &sets[i]->set) != VK_SUCCESS) {
+            printf("Failed to allocate descriptor sets!\n");
+            DebugBreak();
+        }
+    }
+    
+    R_UpdateDescriptorSets(device, sets, setCount);
+}
+

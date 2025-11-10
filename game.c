@@ -71,7 +71,7 @@ void GameUpdateAndRender(FrameInfo *info) {
 
 
     Matrix4x4 projection = Matrix4x4Perspective(M_PI/180.f*90.f, 10000, 0, info->resolution.x, info->resolution.y);
-    Matrix4x4 translation = Matrix4x4Translation(sin(time), cos(time*4.4), cos(time)+10);
+    Matrix4x4 translation = Matrix4x4Translation(sin(time), cos(time*4.4), cos(time)+1);
 
     SetModelMatrix(translation);
     SetProjectionMatrix(projection);

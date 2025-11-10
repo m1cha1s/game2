@@ -3,7 +3,7 @@
 
 #include <vulkan/vulkan.h>
 
-#define INFLIGHT_FRAME_COUNT 2
+#define INFLIGHT_FRAME_COUNT 3
 
 typedef struct {
     VkDevice device;
@@ -53,8 +53,26 @@ typedef struct {
 } R_VK_Pipeline;
 
 typedef struct {
-    int asd;
-} R_VK_Renderpass;
+    VkDescriptorType type;
+    VkShaderStageFlags stageFlags;
+    uint32_t binding;
+    union {
+        R_VK_Buffer *buffer;
+        R_VK_ImageBuffer *imageBuffer;
+        R_VK_Texture *texture;
+    };
+} R_VK_Descriptor;
+
+typedef struct {
+    R_VK_Descriptor *descriptors;
+    VkDescriptorSetLayout layout;
+    VkDescriptorSet set;
+} R_VK_DescriptorSet;
+
+typedef struct {
+    VkImageView view;
+    VkAttachmentDescription description;
+} R_VK_Attachment;
 
 typedef struct {
     Vector3 pos;

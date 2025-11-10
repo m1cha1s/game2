@@ -177,11 +177,8 @@ struct {
     R_VK_Buffer *mvpBuffers;
     R_VK_Buffer *uniformBuffers;
 
-    VkDescriptorSetLayout descriptorSetLayout2D;
-    VkDescriptorSet *descriptorSets2D;
-
-    VkDescriptorSetLayout descriptorSetLayout3D;
-    VkDescriptorSet *descriptorSets3D;
+    R_VK_DescriptorSet descriptorSets2D[INFLIGHT_FRAME_COUNT];
+    R_VK_DescriptorSet descriptorSets3D[INFLIGHT_FRAME_COUNT];
 
     // The command list stuff
 
@@ -474,7 +471,7 @@ void RecordCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
 
         vkCmdSetScissor(cmdBuffer, 0, 1, &scissor);
 
-        VkDescriptorSet sets[] = {vk.descriptorSets3D[vk.currentFrame]};
+        VkDescriptorSet sets[] = {vk.descriptorSets3D[vk.currentFrame].set};
         vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline3D.pipelineLayout, 0, ArrayCount(sets), sets, 0, NULL);
 
         vkCmdDraw(cmdBuffer, 3, 1, 0, 0);
@@ -508,7 +505,7 @@ void RecordCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
 
     vkCmdSetScissor(cmdBuffer, 0, 1, &scissor);
 
-    VkDescriptorSet sets[] = {vk.descriptorSets2D[vk.currentFrame]};
+    VkDescriptorSet sets[] = {vk.descriptorSets2D[vk.currentFrame].set};
     vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline2D.pipelineLayout, 0, ArrayCount(sets), sets, 0, NULL);
 
     vkCmdDrawIndexed(cmdBuffer, ArrayCount(indexBuffer), 1, 0, 0, 0);
@@ -684,105 +681,85 @@ void RecreateSwapchain() {
     CreateFramebuffers();
 }
 
-void CreateDescriptorSetLayout() {
-    {
-        VkDescriptorSetLayoutBinding mvpBinding = {
-            .binding = 0,
-            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-            .descriptorCount = 1,
-            .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
-        };
+void CreateDescriptorSets() {
+    R_VK_DescriptorSet *sets[INFLIGHT_FRAME_COUNT*2] = {NULL};
 
-        VkDescriptorSetLayoutBinding bindings[] = { mvpBinding };
+    for (int i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
+        R_VK_Descriptor *descriptors2d = NULL;
+        R_VK_Descriptor *descriptors3d = NULL;
 
-        VkDescriptorSetLayoutCreateInfo layoutInfo = {
-            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-            .bindingCount = ArrayCount(bindings),
-            .pBindings = bindings,  
-        };
+        ArrayPush(descriptors2d, ((R_VK_Descriptor){
+                    .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                    .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+                    .binding = 0,
+                    .buffer = &vk.uniformBuffers[i],
+                }));
+        ArrayPush(descriptors2d, ((R_VK_Descriptor){
+                    .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                    .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+                    .binding = 1,
+                    .buffer = &vk.drawCmdBuffers[i],
+                }));
+        ArrayPush(descriptors2d, ((R_VK_Descriptor){
+                    .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                    .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+                    .binding = 4,
+                    .buffer = &vk.tileBuffers[i],
+                }));
+        ArrayPush(descriptors2d, ((R_VK_Descriptor){
+                    .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                    .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+                    .binding = 5,
+                    .buffer = &vk.tileIndexBuffers[i],
+                }));
+        ArrayPush(descriptors2d, ((R_VK_Descriptor){
+                    .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                    .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+                    .binding = 3,
+                    .buffer = &vk.tileMetadataBuffers[i],
+                }));
+        ArrayPush(descriptors2d, ((R_VK_Descriptor){
+                    .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                    .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+                    .binding = 2,
+                    .texture = &vk.fontTexture,
+                }));
+        ArrayPush(descriptors2d, ((R_VK_Descriptor){
+                    .type = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
+                    .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+                    .binding = 6,
+                    .imageBuffer = &vk.intermediateImages,
+                }));
 
-        if (vkCreateDescriptorSetLayout(vk.device, &layoutInfo, NULL, &vk.descriptorSetLayout3D) != VK_SUCCESS) {
-            printf("Failed to create descriptor set layout!\n");
-            DebugBreak();
-        }
+        vk.descriptorSets2D[i].descriptors = descriptors2d;
+
+        ArrayPush(descriptors3d, ((R_VK_Descriptor){
+                    .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                    .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+                    .binding = 0,
+                    .buffer = &vk.mvpBuffers[i],
+                }));
+
+        vk.descriptorSets3D[i].descriptors = descriptors3d;
+
+        sets[i*2] = &vk.descriptorSets2D[i];
+        sets[i*2+1] = &vk.descriptorSets3D[i];
     }
-    {
-        VkDescriptorSetLayoutBinding uboBinding = {
-            .binding = 0,
-            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-            .descriptorCount = 1,
-            .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
-            .pImmutableSamplers = NULL,
-        };
 
-        VkDescriptorSetLayoutBinding drawCmdListBinding = {
-            .binding = 1,
-            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            .descriptorCount = 1,
-            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
-            .pImmutableSamplers = NULL,
-        };
-
-        VkDescriptorSetLayoutBinding tileListBinding = {
-            .binding = 4,
-            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            .descriptorCount = 1,
-            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
-            .pImmutableSamplers = NULL,
-        };
-
-        VkDescriptorSetLayoutBinding tileIndexListBinding = {
-            .binding = 5,
-            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            .descriptorCount = 1,
-            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
-            .pImmutableSamplers = NULL,
-        };
-
-        VkDescriptorSetLayoutBinding tileMetadataBinding = {
-            .binding = 3,
-            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            .descriptorCount = 1,
-            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
-            .pImmutableSamplers = NULL,
-        };
-
-        VkDescriptorSetLayoutBinding fontSamplerBinding = {
-            .binding = 2,
-            .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .descriptorCount = 1,
-            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
-            .pImmutableSamplers = NULL,
-        };
-        VkDescriptorSetLayoutBinding colorInputBinding = {
-            .binding = 6,
-            .descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
-            .descriptorCount = 1,
-            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
-        };
-
-        VkDescriptorSetLayoutBinding bindings[] = { uboBinding, drawCmdListBinding, tileListBinding, tileIndexListBinding, tileMetadataBinding, fontSamplerBinding, colorInputBinding };
-
-        VkDescriptorSetLayoutCreateInfo layoutInfo = {
-            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-            .bindingCount = ArrayCount(bindings),
-            .pBindings = bindings,  
-        };
-
-        if (vkCreateDescriptorSetLayout(vk.device, &layoutInfo, NULL, &vk.descriptorSetLayout2D) != VK_SUCCESS) {
-            printf("Failed to create descriptor set layout!\n");
-            DebugBreak();
-        }
-    }
+    R_CreateDescriptorSetLayouts(vk.device, sets, ArrayCount(sets));
+    R_CreateDescriptorPool(vk.device, &vk.descriptorPool, sets, ArrayCount(sets));
+    R_CreateDescriptorSets(vk.device, sets, ArrayCount(sets), vk.descriptorPool);
 }
+
+void CreateDescriptorSetLayout() {}
 
 void CreatePipeline() {
     {
         vk.pipeline2D.vertexPath = "vert.spv";
         vk.pipeline2D.fragmentPath = "frag.spv";
 
-        vk.pipeline2D.descriptorSetLayout = vk.descriptorSetLayout2D;
-        vk.pipeline2D.descriptorSets = vk.descriptorSets2D;
+        vk.pipeline2D.descriptorSetLayout = vk.descriptorSets2D[0].layout;
+        /* vk.pipeline2D.descriptorSets = vk.descriptorSets2D[0].descriptors; */
 
         VkVertexInputBindingDescription bindingDesc = {
             .binding = 0,
@@ -812,7 +789,7 @@ void CreatePipeline() {
         vk.pipeline3D.vertexPath = "shader3D.vert.spv";
         vk.pipeline3D.fragmentPath = "shader3D.frag.spv";
 
-        vk.pipeline3D.descriptorSetLayout = vk.descriptorSetLayout3D;
+        vk.pipeline3D.descriptorSetLayout = vk.descriptorSets3D[0].layout;
         
         VkVertexInputBindingDescription bindingDesc = {
             .binding = 0,
@@ -1358,199 +1335,9 @@ void CreateDescriptorPool() { // TODO: Change, will be handled differently
 }
 
 void UpdateDescriptorSets(u32 frame) { // NOTE: This will also change, become more generic
-    {
-        VkDescriptorBufferInfo bufferInfo = {
-            .buffer = vk.uniformBuffers[frame].buffer,
-            .offset = 0,
-            .range = sizeof(Vector2),
-        };
-
-        VkDescriptorBufferInfo drawCmdListBufferInfo = {
-            .buffer = vk.drawCmdBuffers[frame].buffer,
-            .offset = 0,
-            .range = vk.drawCmdBuffers[frame].size,
-        };
-
-        VkDescriptorBufferInfo tileBufferInfo = {
-            .buffer = vk.tileBuffers[frame].buffer,
-            .offset = 0,
-            .range = vk.tileBuffers[frame].size,
-        };
-
-        VkDescriptorBufferInfo tileIndexBufferInfo = {
-            .buffer = vk.tileIndexBuffers[frame].buffer,
-            .offset = 0,
-            .range = vk.tileIndexBuffers[frame].size,
-        };
-
-
-        VkDescriptorBufferInfo tileMetadataBufferInfo = {
-            .buffer = vk.tileMetadataBuffers[frame].buffer,
-            .offset = 0,
-            .range = vk.tileMetadataBuffers[frame].size,
-        };
-
-        VkDescriptorImageInfo fontInfo = {
-            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            .imageView = vk.fontTexture.buffer.view,
-            .sampler = vk.fontTexture.sampler,
-        };
-
-        VkDescriptorImageInfo colorInputInfo = {
-            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            .imageView = vk.intermediateImages.view,
-            .sampler = VK_NULL_HANDLE,
-        };
-
-        VkWriteDescriptorSet descWrite[] = {
-            {
-                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet = vk.descriptorSets2D[frame],
-                .dstBinding = 0,
-                .dstArrayElement = 0,
-                .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                .descriptorCount = 1,
-                .pBufferInfo = &bufferInfo,
-                .pImageInfo = NULL,
-                .pTexelBufferView = NULL,
-            },
-            {
-                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet = vk.descriptorSets2D[frame],
-                .dstBinding = 1,
-                .dstArrayElement = 0,
-                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                .descriptorCount = 1,
-                .pBufferInfo = &drawCmdListBufferInfo,
-                .pImageInfo = NULL,
-                .pTexelBufferView = NULL,
-            },
-            {
-                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet = vk.descriptorSets2D[frame],
-                .dstBinding = 4,
-                .dstArrayElement = 0,
-                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                .descriptorCount = 1,
-                .pBufferInfo = &tileBufferInfo,
-                .pImageInfo = NULL,
-                .pTexelBufferView = NULL,
-            },
-            {
-                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet = vk.descriptorSets2D[frame],
-                .dstBinding = 5,
-                .dstArrayElement = 0,
-                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                .descriptorCount = 1,
-                .pBufferInfo = &tileIndexBufferInfo,
-                .pImageInfo = NULL,
-                .pTexelBufferView = NULL,
-            },
-            {
-                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet = vk.descriptorSets2D[frame],
-                .dstBinding = 3,
-                .dstArrayElement = 0,
-                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                .descriptorCount = 1,
-                .pBufferInfo = &tileMetadataBufferInfo,
-                .pImageInfo = NULL,
-                .pTexelBufferView = NULL,
-            },
-            {
-                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet = vk.descriptorSets2D[frame],
-                .dstBinding = 2,
-                .dstArrayElement = 0,
-                .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                .descriptorCount = 1,
-                .pImageInfo = &fontInfo,
-            },
-            {
-                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet = vk.descriptorSets2D[frame],
-                .dstBinding = 6,
-                .dstArrayElement = 0,
-                .descriptorCount = 1,
-                .descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
-                .pImageInfo = &colorInputInfo,
-            },
-        };
-
-        vkUpdateDescriptorSets(vk.device, ArrayCount(descWrite), descWrite, 0, NULL);
-    }
-    {
-        VkDescriptorBufferInfo bufferInfo = {
-            .buffer = vk.mvpBuffers[frame].buffer,
-            .offset = 0,
-            .range = sizeof(MVP),
-        };
-
-        VkWriteDescriptorSet descWrite[] = {
-            {
-                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet = vk.descriptorSets3D[frame],
-                .dstBinding = 0,
-                .dstArrayElement = 0,
-                .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                .descriptorCount = 1,
-                .pBufferInfo = &bufferInfo,
-                .pImageInfo = NULL,
-                .pTexelBufferView = NULL,
-            },
-        };
-
-        vkUpdateDescriptorSets(vk.device, ArrayCount(descWrite), descWrite, 0, NULL);
-    }
-}
-
-void CreateDescriptorSets() { // TODO: This will also change
-    {
-        {
-            VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT];
-            for (int i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-                layouts[i] = vk.descriptorSetLayout2D;
-            }
-
-            VkDescriptorSetAllocateInfo allocInfo = {
-                .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-                .descriptorPool = vk.descriptorPool,
-                .descriptorSetCount = (s32)INFLIGHT_FRAME_COUNT,
-                .pSetLayouts = layouts,
-            };
-
-            ArraySetLength(vk.descriptorSets2D, INFLIGHT_FRAME_COUNT);
-            if (vkAllocateDescriptorSets(vk.device, &allocInfo, vk.descriptorSets2D) != VK_SUCCESS) {
-                printf("Failed to allocate descriptor sets!\n");
-                DebugBreak();
-            }
-        }
-        {
-            VkDescriptorSetLayout layouts[INFLIGHT_FRAME_COUNT];
-            for (int i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-                layouts[i] = vk.descriptorSetLayout3D;
-            }
-
-
-            VkDescriptorSetAllocateInfo allocInfo = {
-                .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-                .descriptorPool = vk.descriptorPool,
-                .descriptorSetCount = (s32)INFLIGHT_FRAME_COUNT,
-                .pSetLayouts = layouts,
-            };
-
-            ArraySetLength(vk.descriptorSets3D, INFLIGHT_FRAME_COUNT);
-            if (vkAllocateDescriptorSets(vk.device, &allocInfo, vk.descriptorSets3D) != VK_SUCCESS) {
-                printf("Failed to allocate descriptor sets!\n");
-                DebugBreak();
-            }
-        }
-
-        for (usize i = 0; i < INFLIGHT_FRAME_COUNT; ++i) {
-            UpdateDescriptorSets(i);
-        }
-    }
+    R_VK_DescriptorSet *sets[] = { &vk.descriptorSets2D[frame], &vk.descriptorSets3D[frame] };
+    
+    R_UpdateDescriptorSets(vk.device, sets, ArrayCount(sets));
 }
 
 void CreateFontTexture() { // NOTE: Will be changed, cause font atlas will be geneated based on the glyph cache
@@ -1594,12 +1381,6 @@ void RendererBegin(void) {
     CreateSwapchain();
     CreateImageViews();
 
-    CreateRenderPass();    
-    CreateDescriptorSetLayout();
-    CreatePipeline();
-
-    CreateFramebuffers();
-
     CreateCommandPool();
 
     CreateFontTexture();
@@ -1607,8 +1388,11 @@ void RendererBegin(void) {
     CreateIndexBuffer();
     CreateUniformBuffers();
 
-    CreateDescriptorPool();
     CreateDescriptorSets();
+    CreateRenderPass();    
+
+    CreateFramebuffers();
+    CreatePipeline();
 
     CreateCommandBuffers();
 
@@ -1951,7 +1735,7 @@ void RendererEnd(void) { // TODO: Cleanup, currently we leak a ton o stuff
 
     vkDestroyDescriptorPool(vk.device, vk.descriptorPool, NULL);
     ArrayFree(vk.descriptorSets2D);
-    vkDestroyDescriptorSetLayout(vk.device, vk.descriptorSetLayout2D, NULL);
+    /* vkDestroyDescriptorSetLayout(vk.device, vk.descriptorSetLayout2D, NULL); */
     
     R_DestroyBuffer(vk.indexBuffer);
     R_DestroyBuffer(vk.vertexBuffer);

@@ -248,3 +248,12 @@ Matrix4x4 Matrix4x4TranslationV(Vector3 translation) {
         translation.x, translation.y, translation.z, 1,
     };
 }
+
+Matrix4x4 Matrix4x4RotationX(float angle) {
+    return (Matrix4x4) {
+        1, 0, 0, 0,
+        0, cosf(angle), sinf(angle), 0,
+        0, -sinf(angle), cosf(angle), 0,
+        0, 0, 0, 1
+    };
+}

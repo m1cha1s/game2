@@ -55,6 +55,8 @@ Matrix4x4 Matrix4x4Ident(void);
 Matrix4x4 Matrix4x4Perspective(float fov, float zfar, float znear, float width, float height);
 Matrix4x4 Matrix4x4Translation(float x, float y, float z);
 Matrix4x4 Matrix4x4TranslationV(Vector3 translation);
+Matrix4x4 Matrix4x4RotationX(float angle);
+
 
 #ifndef true
 #define true 1
