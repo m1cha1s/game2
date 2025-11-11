@@ -120,7 +120,7 @@ void R_CreateImageBuffer(VkDevice device, R_VK_ImageBuffer *imageBuffer) {
         .viewType = VK_IMAGE_VIEW_TYPE_2D,
         .format = imageBuffer->format,
         .subresourceRange = {
-            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+            .aspectMask = imageBuffer->aspect,
             .baseMipLevel = 0,
             .levelCount = 1,
             .baseArrayLayer = 0,
@@ -152,7 +152,7 @@ void R_TransitionImageBufferLayout(R_VK_ImageBuffer *imageBuffer, VkImageLayout 
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .image = imageBuffer->image,
-        .subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+        .subresourceRange.aspectMask = imageBuffer->aspect,
         .subresourceRange.baseMipLevel = 0,
         .subresourceRange.levelCount = 1,
         .subresourceRange.baseArrayLayer = 0,
@@ -176,6 +176,12 @@ void R_TransitionImageBufferLayout(R_VK_ImageBuffer *imageBuffer, VkImageLayout 
 
         srcStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
         dstStage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    } else if (imageBuffer->layout == VK_IMAGE_LAYOUT_UNDEFINED && layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL) {
+        barrier.srcAccessMask = 0;
+        barrier.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+        srcStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        dstStage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
     } else {
         printf("Unsupported layout transition\n");
         DebugBreak();
@@ -348,7 +354,14 @@ void R_CreatePipeline(VkDevice device, R_VK_Pipeline *pipeline, VkRenderPass ren
         .alphaToOneEnable = VK_FALSE,
     };
 
-    // Depth and stencil goes here
+    VkPipelineDepthStencilStateCreateInfo depthStencilInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+        .depthTestEnable = pipeline->depth_test ? VK_TRUE : VK_FALSE,
+        .depthWriteEnable = pipeline->depth_write ? VK_TRUE : VK_FALSE,
+        .depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL,
+        .depthBoundsTestEnable = VK_FALSE,
+        .stencilTestEnable = VK_FALSE,
+    };
 
     VkPipelineColorBlendAttachmentState colorBlendAttachment = {
         .blendEnable = VK_TRUE,
@@ -392,7 +405,7 @@ void R_CreatePipeline(VkDevice device, R_VK_Pipeline *pipeline, VkRenderPass ren
         .pViewportState = &viewportStateInfo,
         .pRasterizationState = &rasterizerInfo,
         .pMultisampleState = &multisamplingInfo,
-        .pDepthStencilState = NULL,
+        .pDepthStencilState = &depthStencilInfo,
         .pColorBlendState = &colorBlendingInfo,
         .pDynamicState = &dynamicState,
 

@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 #include <vulkan/vulkan.h>
 
@@ -114,21 +115,26 @@ const u32 indexBuffer[] = {
 };
 
 const Vertex3D vertex3DBuffer[] = {
-    { {-0.5, -0.5, 0}, {0, 0}, {1, 0, 0, 1} },
-    { {-0.5, 0.5, 0}, {0, 1}, {0, 1, 0, 1} },
-    { {0.5, -0.5, 0}, {1, 0}, {0, 0, 1, 1} },
+    { {-0.5, -0.5, 0}, {0, 0}, {1, 0, 0} },
+    { {-0.5, 0.5, 0}, {0, 1}, {0, 1, 0} },
+    { {0.5, -0.5, 0}, {1, 0}, {0, 0, 1} },
+};
+
+typedef struct R_VK_Mesh R_VK_Mesh;
+struct R_VK_Mesh {
+    R_VK_Mesh *next;
+    R_VK_Mesh *prev;
+
+    r_key_t key;
+
+    u32 indexCount;
+    R_VK_Buffer vertexBuffer;
+    R_VK_Buffer indexBuffer;
 };
 
 typedef struct {
-    VkBuffer buffer;
-    VkDeviceMemory memory;
-    void *mapped;
-} VulkanBuffer;
-
-typedef struct {
-    VkImage image;
-    VkImageView view;
-} VulkanTexture;
+    R_VK_Mesh *first, *last;
+} R_VK_MeshEntry;
 
 struct {
     VkDebugUtilsMessengerEXT debugMessenger;
@@ -148,7 +154,7 @@ struct {
     VkImageView *swapChainImageViews;
     
     R_VK_ImageBuffer intermediateImages;
-    R_VK_ImageBuffer *depthBuffer;
+    R_VK_ImageBuffer depthBuffer;
 
     VkRenderPass renderPass;
 
@@ -161,6 +167,7 @@ struct {
     VkCommandBuffer *commandBuffers;
 
     s32 currentFrame;
+    u32 imageIndex;
 
     VkSemaphore *imageAvailableSemaphores;
     VkSemaphore *renderFinishedSemaphores;
@@ -205,6 +212,10 @@ struct {
     R_VK_Buffer tileBuffers[INFLIGHT_FRAME_COUNT];
     R_VK_Buffer tileIndexBuffers[INFLIGHT_FRAME_COUNT];
     R_VK_Buffer tileMetadataBuffers[INFLIGHT_FRAME_COUNT];
+
+    Arena meshArena;
+    R_VK_Mesh *meshPool;
+    R_VK_MeshEntry meshCache[1024];
 } vk = {0};
 
 #include "vulkan_renderer_helpers.c"
@@ -417,7 +428,7 @@ VkShaderModule CreateShaderModule(VkDevice device, u8 *code, usize codeSize) {
     return shaderModule;
 }
 
-void RecordCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
+void RecordBeginCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
     VkCommandBufferBeginInfo beginInfo = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags  = 0,
@@ -429,7 +440,10 @@ void RecordCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
         DebugBreak();
     }
     
-    VkClearValue clearColor = {{{0.0f, 0.0f, 0.0f, 1.0f}}};
+    VkClearValue clearColor = {{0.0f, 0.0f, 0.0f, 1.0f}};
+    VkClearValue clearDepth = {1.f, 0};
+
+    VkClearValue clearValues[] = {clearColor, clearColor, clearDepth};
 
     VkRenderPassBeginInfo renderPassInfo = {
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
@@ -439,44 +453,34 @@ void RecordCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
         .renderArea.offset = { 0, 0 },
         .renderArea.extent = vk.swapChainExtent,
 
-        .clearValueCount = 2,
-        .pClearValues = &clearColor,
+        .clearValueCount = ArrayCount(clearValues),
+        .pClearValues = clearValues,
     };
 
     vkCmdBeginRenderPass(cmdBuffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
 
     vkCmdBindPipeline(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline3D.pipeline);
-    
 
-    VkBuffer vertex3DBuffers[] = {vk.vertex3DBuffer.buffer};
-    VkDeviceSize offsets3D[] = {0};
-    vkCmdBindVertexBuffers(cmdBuffer, 0, 1, vertex3DBuffers, offsets3D);
+    VkViewport viewport = {
+        .x = 0,
+        .y = 0,
+        .width = (f32)vk.swapChainExtent.width,
+        .height = (f32)vk.swapChainExtent.height,
+        .minDepth = 0.0f,
+        .maxDepth = 1.0f,
+    };
 
-    {
-        VkViewport viewport = {
-            .x = 0,
-            .y = 0,
-            .width = (f32)vk.swapChainExtent.width,
-            .height = (f32)vk.swapChainExtent.height,
-            .minDepth = 0.0f,
-            .maxDepth = 1.0f,
-        };
+    vkCmdSetViewport(cmdBuffer, 0, 1, &viewport);
 
-        vkCmdSetViewport(cmdBuffer, 0, 1, &viewport);
+    VkRect2D scissor = {
+        .offset = {0,0},
+        .extent = vk.swapChainExtent,
+    };
 
-        VkRect2D scissor = {
-            .offset = {0,0},
-            .extent = vk.swapChainExtent,
-        };
+    vkCmdSetScissor(cmdBuffer, 0, 1, &scissor);
+}
 
-        vkCmdSetScissor(cmdBuffer, 0, 1, &scissor);
-
-        VkDescriptorSet sets[] = {vk.descriptorSets3D[vk.currentFrame].set};
-        vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline3D.pipelineLayout, 0, ArrayCount(sets), sets, 0, NULL);
-
-        vkCmdDraw(cmdBuffer, 3, 1, 0, 0);
-    }
-    
+void RecordEndCommandBuffer(VkCommandBuffer cmdBuffer, u32 imageIndex) {
     vkCmdNextSubpass(cmdBuffer, VK_SUBPASS_CONTENTS_INLINE);
 
     vkCmdBindPipeline(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline2D.pipeline);
@@ -608,16 +612,23 @@ void CreateImageViews() {
         vk.swapChainImageViews[i] = CreateImageView(vk.swapChainImages[i], vk.swapChainImageFormat);
     }
 
-    /* ArraySetLength(vk.intermediateImages, ArrayLen(vk.swapChainImageViews)); */
-    ArraySetLength(vk.depthBuffer, ArrayLen(vk.swapChainImageViews));
-
     vk.intermediateImages.width = vk.swapChainExtent.width;
     vk.intermediateImages.height = vk.swapChainExtent.height;
     vk.intermediateImages.format = VK_FORMAT_R8G8B8A8_SRGB;
     vk.intermediateImages.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
     vk.intermediateImages.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    vk.intermediateImages.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
     R_CreateImageBuffer(vk.device, &vk.intermediateImages);
     vk.intermediateImages.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; // Note: this is a hack
+
+    vk.depthBuffer.width = vk.swapChainExtent.width;
+    vk.depthBuffer.height = vk.swapChainExtent.height;
+    vk.depthBuffer.format = VK_FORMAT_D32_SFLOAT;
+    vk.depthBuffer.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    vk.depthBuffer.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    vk.depthBuffer.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+    R_CreateImageBuffer(vk.device, &vk.depthBuffer);
+    R_TransitionImageBufferLayout(&vk.depthBuffer, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 }
 
 void CreateFramebuffers() {
@@ -627,7 +638,7 @@ void CreateFramebuffers() {
         VkImageView attachments[] = {
             vk.swapChainImageViews[i],
             vk.intermediateImages.view,
-            /* vk.depthBuffer[i].view, */ // TODO
+            vk.depthBuffer.view,
         };
 
         VkFramebufferCreateInfo framebufferInfo = {
@@ -657,6 +668,7 @@ void CleanupSwapchain() {
     }
 
     R_DestroyImageBuffer(vk.intermediateImages);
+    R_DestroyImageBuffer(vk.depthBuffer);
 
     vkDestroySwapchainKHR(vk.device, vk.swapchain, NULL);
 }
@@ -746,7 +758,8 @@ void CreatePipeline() {
         vk.pipeline2D.fragmentPath = "frag.spv";
 
         vk.pipeline2D.descriptorSetLayout = vk.descriptorSets2D[0].layout;
-        /* vk.pipeline2D.descriptorSets = vk.descriptorSets2D[0].descriptors; */
+        vk.pipeline2D.depth_test = false;
+        vk.pipeline2D.depth_write = false;
 
         VkVertexInputBindingDescription bindingDesc = {
             .binding = 0,
@@ -777,6 +790,8 @@ void CreatePipeline() {
         vk.pipeline3D.fragmentPath = "shader3D.frag.spv";
 
         vk.pipeline3D.descriptorSetLayout = vk.descriptorSets3D[0].layout;
+        vk.pipeline3D.depth_test = true;
+        vk.pipeline3D.depth_write = true;
         
         VkVertexInputBindingDescription bindingDesc = {
             .binding = 0,
@@ -800,8 +815,8 @@ void CreatePipeline() {
             {
                 .binding = 0,
                 .location = 2,
-                .format = VK_FORMAT_R32G32B32A32_SFLOAT,
-                .offset = (uint32_t)offsetof(Vertex3D, color),
+                .format = VK_FORMAT_R32G32B32_SFLOAT,
+                .offset = (uint32_t)offsetof(Vertex3D, normal),
             },
         };
 
@@ -973,7 +988,7 @@ void CreateRenderPass() {
             .finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
         },
         {
-            .format = VK_FORMAT_R8G8B8A8_SRGB,
+            .format = vk.intermediateImages.format,
             .samples = VK_SAMPLE_COUNT_1_BIT,
             .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, // WHY?
             .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, // WHY?
@@ -982,17 +997,28 @@ void CreateRenderPass() {
             .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
             .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         },
+        {
+            .format = vk.depthBuffer.format,
+            .samples = VK_SAMPLE_COUNT_1_BIT,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, // WHY?
+            .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, // WHY?
+            .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+            .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+            .finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+        },
     };
 
     VkSubpassDescription subpasses[2] = {0};
-    VkSubpassDependency dependencies[2] = {0};
+    VkSubpassDependency dependencies[3] = {0};
 
     VkAttachmentReference colorRef = { 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+    VkAttachmentReference depth_ref = { 2, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL };
     
     subpasses[0].pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpasses[0].colorAttachmentCount = 1;
     subpasses[0].pColorAttachments = &colorRef;
-    // subpasses[0].pDepthStencilAttachemnt = &depthRef; // TODO
+    subpasses[0].pDepthStencilAttachment = &depth_ref;
 
     VkAttachmentReference viewportRef = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
     VkAttachmentReference colorInputRef = { 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
@@ -1008,18 +1034,25 @@ void CreateRenderPass() {
 
     dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
     dependencies[0].dstSubpass = 0;
-    dependencies[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dependencies[0].srcAccessMask = 0;
-    dependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-
-    dependencies[1].srcSubpass = 0;
-    dependencies[1].dstSubpass = 1;
+    dependencies[0].srcStageMask = VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    dependencies[0].dstStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dependencies[0].srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    dependencies[0].dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    
+    dependencies[1].srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[1].dstSubpass = 0;
     dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dependencies[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-    dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    dependencies[1].dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
-    dependencies[1].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
+    dependencies[1].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependencies[1].srcAccessMask = 0;
+    dependencies[1].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+    dependencies[2].srcSubpass = 0;
+    dependencies[2].dstSubpass = 1;
+    dependencies[2].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependencies[2].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    dependencies[2].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    dependencies[2].dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+    dependencies[2].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
 
     VkRenderPassCreateInfo renderPassInfo = {
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
@@ -1345,6 +1378,7 @@ void CreateFontTexture() { // NOTE: Will be changed, cause font atlas will be ge
     vk.fontTexture.buffer.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     vk.fontTexture.buffer.width = 512;
     vk.fontTexture.buffer.height = 512;
+    vk.fontTexture.buffer.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
 
     R_CreateTexture(vk.device, &vk.fontTexture, bitmap, sizeof(*bitmap));
 }
@@ -1352,6 +1386,7 @@ void CreateFontTexture() { // NOTE: Will be changed, cause font atlas will be ge
 void RendererBegin(void) {
     ArenaInit(&vk.tileArena, MB(1));
     ArenaInit(&vk.fontArena, MB(4));
+    ArenaInit(&vk.meshArena, MB(4));
 
     vk.tileMetadata.tileMaskGain = 5;
     vk.tileMetadata.tileMaskOpacity = 0.5;
@@ -1365,10 +1400,10 @@ void RendererBegin(void) {
     PickPhysicalDevice();    
     CreateLogicalDevice();
     
+    CreateCommandPool();
+
     CreateSwapchain();
     CreateImageViews();
-
-    CreateCommandPool();
 
     CreateFontTexture();
     CreateVertexBuffer();
@@ -1638,16 +1673,14 @@ void UpdateTiles() {
     MemoryCopy(&vk.tileMetadata, vk.tileMetadataBuffers[vk.currentFrame].mapped, sizeof(vk.tileMetadata));
 }
 
-void RendererSubmitFrame() { // TODO: Change, currently very hardcoded
+void R_BeginFrame() {
     vkWaitForFences(vk.device, 1, &vk.inFlightFences[vk.currentFrame], VK_TRUE, UINT64_MAX);
 
-    u32 imageIndex;
-    VkResult result = vkAcquireNextImageKHR(vk.device, vk.swapchain, UINT64_MAX, vk.imageAvailableSemaphores[vk.currentFrame], VK_NULL_HANDLE, &imageIndex);
+    VkResult result = vkAcquireNextImageKHR(vk.device, vk.swapchain, UINT64_MAX, vk.imageAvailableSemaphores[vk.currentFrame], VK_NULL_HANDLE, &vk.imageIndex);
     UpdateDescriptorSets(vk.currentFrame);
 
     if (result == VK_ERROR_OUT_OF_DATE_KHR) {
         RecreateSwapchain();
-        RendererSubmitFrame();
         return;
     } else if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
         printf("Failed to acquire swapchain image\n");
@@ -1657,7 +1690,12 @@ void RendererSubmitFrame() { // TODO: Change, currently very hardcoded
     vkResetFences(vk.device, 1, &vk.inFlightFences[vk.currentFrame]);
 
     vkResetCommandBuffer(vk.commandBuffers[vk.currentFrame], 0);
-    RecordCommandBuffer(vk.commandBuffers[vk.currentFrame], imageIndex);
+
+    RecordBeginCommandBuffer(vk.commandBuffers[vk.currentFrame], vk.imageIndex);
+}
+
+void R_EndFrame() { // TODO: Change, currently very hardcoded
+    RecordEndCommandBuffer(vk.commandBuffers[vk.currentFrame], vk.imageIndex);
 
     UpdateUniformBuffer();
     UpdateDrawCmdList();
@@ -1693,12 +1731,12 @@ void RendererSubmitFrame() { // TODO: Change, currently very hardcoded
 
         .swapchainCount = 1,
         .pSwapchains = swapChains,
-        .pImageIndices = &imageIndex,
+        .pImageIndices = &vk.imageIndex,
         
         .pResults = NULL,
     };
 
-    result = vkQueuePresentKHR(vk.presentQueue, &presentInfo);
+    VkResult result = vkQueuePresentKHR(vk.presentQueue, &presentInfo);
     
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || DidFramebufferResize()) {
         RecreateSwapchain();
@@ -1953,3 +1991,301 @@ void SetProjectionMatrix(Matrix4x4 m) {
     vk.mvp.projection = m;
 }
 
+r_key_t r_key_from_string(String str) {
+    return (r_key_t) {
+        .string = str,
+        .hash = HashString(str),
+    };
+}
+
+static void insert_mesh(r_key_t key, R_VK_Mesh *mesh) {
+    R_VK_MeshEntry *entry = &vk.meshCache[key.hash%ArrayCount(vk.meshCache)];
+    mesh->key = key;
+
+    DLLPushBack(entry->first, entry->last, mesh);
+}
+
+static R_VK_Mesh *find_mesh(r_key_t key) {
+    R_VK_MeshEntry *entry = &vk.meshCache[key.hash%ArrayCount(vk.meshCache)];
+
+    R_VK_Mesh *current = entry->first;
+    while (current) {
+        if (current->key.hash == key.hash) {
+            return current;
+        }
+        current = current->next;
+    }
+
+    return NULL;
+}
+
+typedef struct {
+    u32 v, n, t, i;
+} r_vertex_index_combo_t;
+
+static void load_mesh_from_file(R_VK_Mesh *mesh) {
+    u8* data = NULL;
+    usize data_size = 0;
+
+    char *tpath = ArenaAlloc(&scratchSpace, mesh->key.string.length+1);
+    memcpy(tpath, mesh->key.string.data, mesh->key.string.length);
+    tpath[mesh->key.string.length] = '\0';
+    data = LoadFile(&scratchSpace, tpath, &data_size);
+    
+    usize i = 0;
+
+    Vector3* pos = NULL;
+    Vector3* norms= NULL;
+    Vector2* uvs = NULL;
+
+    u32 current_vertex_index = 0;
+
+    r_vertex_index_combo_t *combos = NULL;
+
+    Vertex3D* verts = NULL;
+    u32* indices = NULL;
+
+    int face_count = 0;
+
+    while (i < data_size) {
+        switch (data[i]) {
+            case '#': {
+                while (i < data_size && data[i] != '\n' && data[i] != '\r') ++i;
+                while (i < data_size && is_space(data[i])) ++i;
+            } break;
+            case 'v': {
+                if (data[i + 1] == 'n') {
+                    i += 2;
+                    Vector3 norm;
+                    usize offset = 0;
+
+                    while (i < data_size && is_space(data[i])) ++i;
+                    norm.x = string_to_f64((String) { .data = &data[i], .length = data_size - i }, & offset);
+                    Assert(offset);
+                    i += offset;
+                    offset = 0;
+
+                    while (i < data_size && is_space(data[i])) ++i;
+                    norm.y = string_to_f64((String) { .data = &data[i], .length = data_size - i }, & offset);
+                    Assert(offset);
+                    i += offset;
+                    offset = 0;
+
+                    while (i < data_size && is_space(data[i])) ++i;
+                    norm.z = string_to_f64((String) { .data = &data[i], .length = data_size - i }, & offset);
+                    Assert(offset);
+                    i += offset;
+                    offset = 0;
+
+                    ArrayPush(norms, norm);
+                }
+                else if (data[i + 1] == 't') {
+                    i += 2;
+                    Vector2 uv;
+                    usize offset = 0;
+
+                    while (i < data_size && is_space(data[i])) ++i;
+                    uv.x = string_to_f64((String) { .data = &data[i], .length = data_size - i }, & offset);
+                    Assert(offset);
+                    i += offset;
+                    offset = 0;
+
+                    while (i < data_size && is_space(data[i])) ++i;
+                    uv.y = string_to_f64((String) { .data = &data[i], .length = data_size - i }, & offset);
+                    Assert(offset);
+                    i += offset;
+                    offset = 0;
+
+                    ArrayPush(uvs, uv);
+                }
+                else {
+                    i += 1;
+                    Vector3 vert;
+                    usize offset = 0;
+
+                    while (i < data_size && is_space(data[i])) ++i;
+                    vert.x = string_to_f64((String) { .data = &data[i], .length = data_size - i }, & offset);
+                    Assert(offset);
+                    i += offset;
+                    offset = 0;
+
+                    while (i < data_size && is_space(data[i])) ++i;
+                    vert.y = string_to_f64((String) { .data = &data[i], .length = data_size - i }, & offset);
+                    Assert(offset);
+                    i += offset;
+                    offset = 0;
+
+                    while (i < data_size && is_space(data[i])) ++i;
+                    vert.z = string_to_f64((String) { .data = &data[i], .length = data_size - i }, & offset);
+                    Assert(offset);
+                    i += offset;
+                    offset = 0;
+
+                    ArrayPush(pos, vert);
+                }
+                
+            } break;
+            case 'f': {
+                ++i;
+
+                usize offset = 0;
+                while (i < data_size && data[i] != '\n' && data[i] != '\r') {
+                    while (i < data_size && is_space(data[i])) ++i;
+                    u64 pos_idx = string_to_u64((String) { .data = &data[i], .length = data_size - i }, & offset) - 1;
+                    Assert(offset);
+                    i += offset;
+                    offset = 0;
+                    ++i;
+                    while (i < data_size && is_space(data[i])) ++i;
+                    u64 uv_idx = string_to_u64((String) { .data = &data[i], .length = data_size - i }, & offset) - 1;
+                    Assert(offset);
+                    i += offset;
+                    offset = 0;
+                    ++i;
+                    while (i < data_size && is_space(data[i])) ++i;
+                    u64 normal_idx = string_to_u64((String) { .data = &data[i], .length = data_size - i }, & offset) - 1;
+                    Assert(offset);
+                    i += offset;
+                    offset = 0;
+
+                    s32 found_idx = -1;
+
+                    for (usize id = 0; id < ArrayLen(combos); ++id) {
+                        if (combos[id].v == pos_idx 
+                            && combos[id].n == normal_idx 
+                            && combos[id].t == uv_idx) {
+                            found_idx = id;
+                            break;
+                        }
+                    }
+
+                    if (found_idx < 0) {
+                        Vertex3D vert = {
+                            .pos = pos[pos_idx],
+                            .normal = norms[normal_idx],
+                            .uv = uvs[uv_idx],
+                        };
+
+                        ArrayPush(verts, vert);
+
+                        found_idx = ArrayLen(verts) - 1;
+
+                        r_vertex_index_combo_t c = {
+                            .i = found_idx,
+                            .n = normal_idx,
+                            .v = pos_idx,
+                            .t = uv_idx,
+                        };
+
+                        ArrayPush(combos, c);
+                    }
+                    else {
+                        found_idx = combos[found_idx].i;
+                    }
+
+                    ArrayPush(indices, found_idx);
+
+                    ++current_vertex_index;
+                }
+
+                face_count++;
+
+                while (i < data_size && is_space(data[i])) ++i;
+
+                break;
+            }
+            default: {
+                while (i < data_size && data[i] != '\n' && data[i] != '\r') ++i;
+                while (i < data_size && is_space(data[i])) ++i;
+                break;
+            }
+        }
+    }
+
+    {
+        VkDeviceSize bufferSize = sizeof(Vertex3D)*ArrayLen(verts);
+
+        R_VK_Buffer stagingBuffer = {0};
+        stagingBuffer.size = bufferSize;
+        stagingBuffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        stagingBuffer.properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        R_CreateBuffer(vk.device, &stagingBuffer, true);
+
+        memcpy(stagingBuffer.mapped, verts, bufferSize);
+        R_UnmapBuffer(&stagingBuffer);
+
+        mesh->vertexBuffer.size = bufferSize;
+        mesh->vertexBuffer.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        mesh->vertexBuffer.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        R_CreateBuffer(vk.device, &mesh->vertexBuffer, false);
+
+        R_CopyBuffer(stagingBuffer, mesh->vertexBuffer, bufferSize);
+
+        R_DestroyBuffer(stagingBuffer);
+    }
+
+    {
+        VkDeviceSize bufferSize = sizeof(u32) * ArrayLen(indices);
+
+        R_VK_Buffer stagingBuffer = {0};
+        stagingBuffer.size = bufferSize;
+        stagingBuffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        stagingBuffer.properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        R_CreateBuffer(vk.device, &stagingBuffer, true);
+
+        memcpy(stagingBuffer.mapped, indices, bufferSize);
+        R_UnmapBuffer(&stagingBuffer);
+    
+        mesh->indexBuffer.size = bufferSize;
+        mesh->indexBuffer.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+        mesh->indexBuffer.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        R_CreateBuffer(vk.device, &mesh->indexBuffer, false);
+
+        R_CopyBuffer(stagingBuffer, mesh->indexBuffer, bufferSize);
+
+        R_DestroyBuffer(stagingBuffer);
+    }
+
+    mesh->indexCount = ArrayLen(indices);
+
+    ArrayFree(indices);
+    ArrayFree(verts);
+    ArrayFree(combos);
+    ArrayFree(pos);
+    ArrayFree(norms);
+    ArrayFree(uvs);
+}
+
+static R_VK_Mesh *get_mesh(r_key_t key) {
+    R_VK_Mesh *mesh = find_mesh(key);
+
+    if (!mesh) {
+        mesh = PoolAlloc(&vk.meshArena, vk.meshPool);
+        insert_mesh(key, mesh);
+
+        load_mesh_from_file(mesh);
+    }
+
+    return mesh;
+}
+
+void r_draw_model(r_key_t key) {
+    R_VK_Mesh *mesh = get_mesh(key);
+
+    if (!mesh) {
+        printf("Could not find mesh: %.*s(%llu)\n", SFmt(key.string), key.hash);
+        DebugBreak();
+    }
+
+    VkCommandBuffer cmdBuffer = vk.commandBuffers[vk.currentFrame];
+
+    VkBuffer vertex3DBuffers[] = {mesh->vertexBuffer.buffer};
+    VkDeviceSize offsets3D[] = {0};
+    vkCmdBindVertexBuffers(cmdBuffer, 0, 1, vertex3DBuffers, offsets3D);
+    vkCmdBindIndexBuffer(cmdBuffer, mesh->indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
+
+    VkDescriptorSet sets[] = {vk.descriptorSets3D[vk.currentFrame].set};
+    vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline3D.pipelineLayout, 0, ArrayCount(sets), sets, 0, NULL);
+
+    vkCmdDrawIndexed(cmdBuffer, mesh->indexCount, 1, 0, 0, 0);
+}

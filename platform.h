@@ -56,7 +56,9 @@ Matrix4x4 Matrix4x4Perspective(float fov, float zfar, float znear, float width, 
 Matrix4x4 Matrix4x4Translation(float x, float y, float z);
 Matrix4x4 Matrix4x4TranslationV(Vector3 translation);
 Matrix4x4 Matrix4x4RotationX(float angle);
-
+Matrix4x4 Matrix4x4Transpose(Matrix4x4 a);
+Matrix4x4 Matrix4x4Mul(Matrix4x4 a, Matrix4x4 b);
+#define Matrix4x4Mulip(a, b) (a) = Matrix4x4Mul((a), (b))
 
 #ifndef true
 #define true 1
@@ -134,6 +136,13 @@ typedef struct String {
 
 usize HashString(String string);
 String TempStringFmt(const char *fmt, ...);
+
+b32 is_space(u8 c);
+b32 is_number(u8 c);
+
+f64 string_to_f64(String str, usize *offset);
+u64 string_to_u64(String str, usize *offset);
+s64 string_to_s64(String str, usize *offset);
 
 typedef struct Arena {
     usize *memory;

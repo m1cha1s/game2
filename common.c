@@ -230,8 +230,8 @@ Matrix4x4 Matrix4x4Perspective(float fov, float zfar, float znear, float width, 
 
     return (Matrix4x4) {
         f/a, 0, 0, 0,
-        0, f, 0, 0,
-        0, 0, (zfar)/(zfar-znear), 1,
+        0, -f, 0, 0,
+        0, 0, -(zfar)/(zfar-znear), -1,
         0, 0, (zfar*znear)/(znear-zfar), 0,
     };
 }
@@ -257,3 +257,128 @@ Matrix4x4 Matrix4x4RotationX(float angle) {
         0, 0, 0, 1
     };
 }
+
+Matrix4x4 Matrix4x4Transpose(Matrix4x4 a) {
+    Matrix4x4 res;
+
+    for (int x = 0; x < 4; ++x) {
+        for (int y = 0; y < 4; ++y) {
+            res.x[x][y] = a.x[y][x];
+        }
+    }
+
+    return res;
+}
+
+Matrix4x4 Matrix4x4Mul(Matrix4x4 a, Matrix4x4 b) {
+    Matrix4x4 at = Matrix4x4Transpose(a);
+    Matrix4x4 res = {0};
+
+    for (int row = 0; row < 4; ++row) {
+        for (int col = 0; col < 4; ++col) {
+            for (int i = 0; i < 4; ++i) {
+                res.x[col][row] += at.x[row][i] * b.x[col][i];
+            }
+        }
+    }
+
+    return res;
+}
+
+b32 is_space(u8 c) {
+    return c == ' ' || c == '\n' || c == '\r' || c == '\t';
+}
+
+b32 is_number(u8 c) {
+    return c >= '0' && c <= '9';
+}
+
+u64 string_to_u64(String str, usize* offset) {
+    u64 res = 0;
+    
+    usize i = 0;
+    
+    while (i < str.length && is_space(str.data[i])) ++i;
+    
+    while (i < str.length && is_number(str.data[i])) {
+        res *= 10;
+        res += str.data[i] - '0';
+        ++i;
+    }
+    
+    if (offset) *offset = i;
+    return res;
+}
+
+s64 string_to_s64(String str, usize* offset) {
+    if (!str.length) return 0;
+    
+    usize i = 0;
+    
+    while (i < str.length && is_space(str.data[i])) ++i;
+    
+    b32 neg = false;
+    
+    if (str.data[i] == '-') {
+        neg = true;
+        ++i;
+    }
+    
+    usize uoffset;
+    String num_str = { .data = &str.data[i], .length = str.length - i };
+    u64 unum = string_to_u64(num_str, &uoffset);
+    
+    i += uoffset;
+    
+    s64 num = (s64)unum;
+    
+    if (offset) *offset = i;
+    return neg ? -num : num;
+}
+
+f64 string_to_f64(String str, usize* offset) {
+    if (!str.length) return 0;
+    usize i = 0;
+    
+    while (i < str.length && is_space(str.data[i])) ++i;
+    
+    b32 neg = false;
+    
+    if (str.data[i] == '-') {
+        neg = true;
+        ++i;
+    }
+    
+    String before_dot_str = { .data = &str.data[i], .length = str.length - i };
+    
+    usize before_dot_len;
+    s64 before_dot = string_to_u64(before_dot_str, &before_dot_len);
+    
+    i += before_dot_len;
+    
+    if (i >= str.length || str.data[i] != '.') {
+        if (offset) *offset = i;
+        return neg ? -(f64)before_dot : (f64)before_dot;
+    }
+    
+    ++i;
+    
+    String after_string = { .data = &str.data[i], .length = str.length - i };
+    
+    usize after_dot_len;
+    u64 after_dot = string_to_u64(after_string, &after_dot_len);
+    
+    i += after_dot_len;
+    
+    if (offset) *offset = i;
+    
+    f64 after_dot_f = (f64)after_dot;
+    for (usize j = 0; j < after_dot_len; ++j) {
+        after_dot_f /= 10;
+    }
+    
+    f64 res = (f64)before_dot;
+    res += after_dot_f;
+    return neg ? -res : res;
+}
+

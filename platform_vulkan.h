@@ -11,6 +11,7 @@ typedef struct {
     VkFormat format;
     VkImageTiling tiling;
     VkImageUsageFlags usage;
+    VkImageAspectFlags aspect;
     VkMemoryPropertyFlags properties;
     int width, height;
 
@@ -44,6 +45,9 @@ typedef struct {
     const char *vertexPath;
     const char *fragmentPath;
 
+    b32 depth_test;
+    b32 depth_write;
+    
     VkDescriptorSetLayout descriptorSetLayout;
     VkDescriptorSet *descriptorSets;
 
@@ -77,7 +81,7 @@ typedef struct {
 typedef struct {
     Vector3 pos;
     Vector2 uv;
-    Vector4 color;
+    Vector3 normal;
 } Vertex3D;
 
 typedef struct {

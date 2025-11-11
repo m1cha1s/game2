@@ -6,7 +6,8 @@
 void RendererBegin();
 void RendererEnd();
 
-void RendererSubmitFrame();
+void R_BeginFrame();
+void R_EndFrame();
 
 #include "renderer_defines.h"
 
@@ -36,5 +37,14 @@ Vector2 R_DrawCodepoint(Vector2 position, u32 codepoint, f32 size, Vector4 tint)
 Vector2 R_GetGlyphDimensions(u32 codepoint, f32 size);
 f32 R_GetGlyphAdvance(u32 codepoint, f32 size);
 f32 R_GetFontBaseline(f32 size);
+
+typedef struct {
+    String string;
+    u64 hash;
+} r_key_t;
+
+r_key_t r_key_from_string(String str);
+
+void r_draw_model(r_key_t key);
 
 #endif
