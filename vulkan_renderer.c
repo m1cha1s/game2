@@ -59,6 +59,7 @@ struct TileEntry {
     u64 hash;
     u32 x, y;
     b32 grouping;
+    ssize lastClipIdx;
 };
 
 typedef struct TileEntryHashSetEntry {
@@ -190,6 +191,9 @@ struct {
     R_VK_Texture fontTexture;
 
     // Tile renderer
+
+    Vector4 *clipRectStack;
+    Vector4 clipRect;
 
     Arena tileArena;
 
@@ -1479,6 +1483,7 @@ static TileEntry *GetTileEntry(TileEntryHashSet *set, u32 x, u32 y) {
 
     entry = ArenaAlloc(&vk.tileArena, sizeof(TileEntry));
     MemorySet(entry, sizeof(*entry), 0);
+    entry->lastClipIdx = -1;
     entry->hash = hash;
     entry->x = x;
     entry->y = y;
@@ -1532,6 +1537,9 @@ void CreateTiles() {
     b32 groupInit = false;
     u32 groupBeginIdx = 0;
 
+    ssize clipIdx = -1;
+    
+    
     Vector2 groupAreaP1 = {0};
     Vector2 groupAreaP2 = {0};
     
@@ -1542,38 +1550,42 @@ void CreateTiles() {
         Vector2 cmdDims = {0};
 
         switch (cmd.type) {
-            case DrawCmdCircle: {
-                cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.radii.x+cmd.glowDistance, cmd.radii.x+cmd.glowDistance});
-                cmdDims = (Vector2){2*(cmd.radii.x+cmd.glowDistance), 2*(cmd.radii.x+cmd.glowDistance)};
-            } break;
-            case DrawCmdLine: {
-                Vector2 p1 = {Min(cmd.positions[0].x, cmd.positions[1].x), Min(cmd.positions[0].y, cmd.positions[1].y)};
-                Vector2 p2 = {Max(cmd.positions[0].x, cmd.positions[1].x), Max(cmd.positions[0].y, cmd.positions[1].y)};
+        case DrawCmdCircle: {
+            cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.radii.x+cmd.glowDistance, cmd.radii.x+cmd.glowDistance});
+            cmdDims = (Vector2){2*(cmd.radii.x+cmd.glowDistance), 2*(cmd.radii.x+cmd.glowDistance)};
+        } break;
+        case DrawCmdLine: {
+            Vector2 p1 = {Min(cmd.positions[0].x, cmd.positions[1].x), Min(cmd.positions[0].y, cmd.positions[1].y)};
+            Vector2 p2 = {Max(cmd.positions[0].x, cmd.positions[1].x), Max(cmd.positions[0].y, cmd.positions[1].y)};
 
-                cmdPos = Vector2Sub(p1, (Vector2){cmd.radii.x+cmd.glowDistance, cmd.radii.x+cmd.glowDistance});
-                cmdDims = Vector2Add(Vector2Abs(Vector2Sub(p2, p1)), (Vector2){2*(cmd.radii.x+cmd.glowDistance), 2*(cmd.radii.x+cmd.glowDistance)});
-            } break;
-            case DrawCmdRect:
-            case DrawCmdRectWithTexture:
-            case DrawCmdRectWithFont: {
-                cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.glowDistance, cmd.glowDistance});
-                cmdDims = (Vector2){2*cmd.glowDistance + cmd.dimensions.x, 2*cmd.glowDistance + cmd.dimensions.y};
-            } break;
-            case DrawCmdRectLoop: {
-                cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.glowDistance+cmd.radii.x, cmd.glowDistance+cmd.radii.x});
-                cmdDims = (Vector2){2*(cmd.glowDistance+cmd.radii.x) + cmd.dimensions.x, 2*(cmd.glowDistance+cmd.radii.x) + cmd.dimensions.y};
-            } break;
-            case DrawCmdGroupBegin: {
-                groupStarted = true;
-                groupInit = true;
-                groupBeginIdx = i;
-                continue;
-            } break;
-            case DrawCmdGroupEnd: {
-                groupStarted = false;
-                groupEnd = true;
-            } break;
-            default: continue;
+            cmdPos = Vector2Sub(p1, (Vector2){cmd.radii.x+cmd.glowDistance, cmd.radii.x+cmd.glowDistance});
+            cmdDims = Vector2Add(Vector2Abs(Vector2Sub(p2, p1)), (Vector2){2*(cmd.radii.x+cmd.glowDistance), 2*(cmd.radii.x+cmd.glowDistance)});
+        } break;
+        case DrawCmdRect:
+        case DrawCmdRectWithTexture:
+        case DrawCmdRectWithFont: {
+            cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.glowDistance, cmd.glowDistance});
+            cmdDims = (Vector2){2*cmd.glowDistance + cmd.dimensions.x, 2*cmd.glowDistance + cmd.dimensions.y};
+        } break;
+        case DrawCmdRectLoop: {
+            cmdPos = Vector2Sub(cmd.positions[0], (Vector2){cmd.glowDistance+cmd.radii.x, cmd.glowDistance+cmd.radii.x});
+            cmdDims = (Vector2){2*(cmd.glowDistance+cmd.radii.x) + cmd.dimensions.x, 2*(cmd.glowDistance+cmd.radii.x) + cmd.dimensions.y};
+        } break;
+        case DrawCmdGroupBegin: {
+            groupStarted = true;
+            groupInit = true;
+            groupBeginIdx = i;
+            continue;
+        } break;
+        case DrawCmdGroupEnd: {
+            groupStarted = false;
+            groupEnd = true;
+        } break;
+        case DrawCmdSetClip: {
+            clipIdx = i;
+            continue;
+        } break; 
+        default: continue;
         }
 
         Vector2 cmdPos2 = Vector2Add(cmdPos, cmdDims);
@@ -1603,6 +1615,7 @@ void CreateTiles() {
                     TileEntryAddCmdIndex(entry, groupBeginIdx);
                 }
                 entry->grouping = groupStarted;
+                if (clipIdx > 0 && entry->lastClipIdx != clipIdx) TileEntryAddCmdIndex(entry, clipIdx);
                 TileEntryAddCmdIndex(entry, i);
             }
         }
@@ -1684,6 +1697,8 @@ void UpdateTiles() {
 }
 
 void R_BeginFrame() {
+    ArraySetLength(vk.clipRectStack, 0);
+
     vkWaitForFences(vk.device, 1, &vk.inFlightFences[vk.currentFrame], VK_TRUE, UINT64_MAX);
 
     VkResult result = vkAcquireNextImageKHR(vk.device, vk.swapchain, UINT64_MAX, vk.imageAvailableSemaphores[vk.currentFrame], VK_NULL_HANDLE, &vk.imageIndex);
@@ -1892,6 +1907,54 @@ void DrawLineEx(Vector2 p1, Vector2 p2, f32 width, Vector4 colorP1, Vector4 colo
         .texCoords = {0, 0, 1, 1},
     };
 
+    AddDrawCmd(cmd);
+}
+
+static void UnionClipRect(void) {
+    u32 x, y;
+    GetFramebufferSize(&x, &y);
+    
+    Vector2 p1={0}, p2={x,y};
+
+    for (size_t i = 0; i < ArrayLen(vk.clipRectStack); ++i) {
+        p1.x = Max(p1.x, vk.clipRectStack[i].x);
+        p1.y = Max(p1.y, vk.clipRectStack[i].y);
+        p2.x = Min(p2.x, vk.clipRectStack[i].z);
+        p2.y = Min(p2.y, vk.clipRectStack[i].w);
+    }
+
+    vk.clipRect = (Vector4){p1.x, p1.y, p2.x, p2.y};
+}
+
+void PushClipRect(Vector4 rect) {
+    ArrayPush(vk.clipRectStack, rect);
+    UnionClipRect();
+
+    DrawCmd cmd = {
+        .type = DrawCmdSetClip,
+        .positions = {
+            vk.clipRect.x,
+            vk.clipRect.y,
+            vk.clipRect.z,
+            vk.clipRect.w,
+        },
+    };
+    AddDrawCmd(cmd);
+}
+
+void PopClipRect(void) {
+    ArrayPop(vk.clipRectStack);
+    UnionClipRect();
+
+    DrawCmd cmd = {
+        .type = DrawCmdSetClip,
+        .positions = {
+            vk.clipRect.x,
+            vk.clipRect.y,
+            vk.clipRect.z,
+            vk.clipRect.w,
+        },
+    };
     AddDrawCmd(cmd);
 }
 

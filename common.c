@@ -44,6 +44,32 @@ f32 Vector2Mag(Vector2 a) {
     return sqrt(lensq);
 }
 
+Vector2 Vector2PointAt(float angle) {
+    return (Vector2){cosf(angle), sinf(angle)};
+}
+
+Vector3 Vector3Add(Vector3 a, Vector3 b) {
+    return (Vector3){a.x+b.x, a.y+b.y, a.z+b.z};
+}
+
+Vector3 Vector3Sub(Vector3 a, Vector3 b) {
+    return (Vector3){a.x-b.x, a.y-b.y, a.z-b.z};
+}
+
+Vector3 Vector3Scale(Vector3 a, float scale) {
+    return (Vector3){a.x*scale, a.y*scale, a.z*scale};
+}
+
+float Vector3Mag(Vector3 a) {
+    float magsq = a.x*a.x+a.y*a.y+a.z*a.z;
+    return magsq != 0 ? sqrtf(magsq) : 0;
+}
+
+Vector3 Vector3Norm(Vector3 a) {
+    float mag = Vector3Mag(a);
+    return mag != 0 ? Vector3Scale(a, 1/mag) : a;
+}
+
 void *ArrayGrowf(void *data, usize elemSize, usize addCount) {
     usize newCap = ArrayCap(data);
     usize newLen = ArrayLen(data) + addCount;
@@ -267,6 +293,15 @@ Matrix4x4 Matrix4x4RotationY(float angle) {
     };
 }
 
+Matrix4x4 Matrix4x4RotationZ(float angle) {
+    return (Matrix4x4) {
+        cosf(angle), sinf(angle), 0, 0,
+        -sinf(angle), cosf(angle), 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1
+    };
+}
+
 Matrix4x4 Matrix4x4Transpose(Matrix4x4 a) {
     Matrix4x4 res;
 
@@ -350,6 +385,10 @@ void Matrix4x4Print(Matrix4x4 m) {
         }
         printf("\n");
     }
+}
+
+void FiLerp(float *a, float b, float decay, float dt) {
+    *a = b+((*a)-b)*exp(-decay*dt);
 }
 
 b32 is_space(u8 c) {

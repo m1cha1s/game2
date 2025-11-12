@@ -23,6 +23,8 @@ typedef ptrdiff_t ssize;
 typedef float f32;
 typedef double f64;
 
+void FiLerp(float *a, float b, float decay, float dt);
+
 typedef struct Vector2 {
     f32 x, y;
 } Vector2;
@@ -35,10 +37,16 @@ Vector2 Vector2Mul(Vector2 a, Vector2 b);
 f32 Vector2Mag(Vector2 a);
 Vector2 Vector2Abs(Vector2 a);
 Vector2 Vector2Sign(Vector2 a);
+Vector2 Vector2PointAt(float angle);
 
 typedef struct Vector3 {
     f32 x, y, z;
 } Vector3;
+
+Vector3 Vector3Add(Vector3 a, Vector3 b);
+Vector3 Vector3Sub(Vector3 a, Vector3 b);
+Vector3 Vector3Scale(Vector3 a, float scale);
+Vector3 Vector3Norm(Vector3 a);
 
 typedef struct Vector4 {
     f32 x, y, z, w;
@@ -57,6 +65,7 @@ Matrix4x4 Matrix4x4Translation(float x, float y, float z);
 Matrix4x4 Matrix4x4TranslationV(Vector3 translation);
 Matrix4x4 Matrix4x4RotationX(float angle);
 Matrix4x4 Matrix4x4RotationY(float angle);
+Matrix4x4 Matrix4x4RotationZ(float angle);
 Matrix4x4 Matrix4x4Transpose(Matrix4x4 a);
 Matrix4x4 Matrix4x4Mul(Matrix4x4 a, Matrix4x4 b);
 #define Matrix4x4Mulip(a, b) (a) = Matrix4x4Mul((b), (a))

@@ -44,6 +44,7 @@ enum {
     UIFlagsDrawText = (1llu<<8),
     UIFlagsDrawGradient = (1llu<<9),
     UIFlagsDrawCursor = (1llu<<9),
+    UIFlagsDrawNoClip = (1llu<<10),
 };
 
 typedef struct {

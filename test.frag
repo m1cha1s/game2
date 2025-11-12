@@ -111,6 +111,10 @@ void main() {
     vec4 color = vec4(subpassLoad(colorInput).rgb, 1);
     vec4 color2 = vec4(0);
 
+    bool clipEn = false;
+    vec2 clipMin = vec2(0);
+    vec2 clipMax = vec2(0);
+
     float minDistance = 0;
     float maxShade = 0;
 
@@ -164,9 +168,17 @@ void main() {
         } else if (commands[i].type == DrawCmdGroupEnd) {
             inGroup = false;
             continue;
+        } else if (commands[i].type == DrawCmdSetClip) {
+            clipEn = true;
+            clipMin = commands[i].positions[0];
+            clipMax = commands[i].positions[1];
         } else {
 //            color = vec4(commands[i].type == 2 ? 1 : 0, 0, 0, 1);
 //            color = vec4(commands[0].type == 2 ? 1 : 0, 0, 0, 1);
+            continue;
+        }
+
+        if (clipEn && (clipMin.x > uv.x || clipMin.y > uv.y || clipMax.x < uv.x || clipMax.y < uv.y)) {
             continue;
         }
 

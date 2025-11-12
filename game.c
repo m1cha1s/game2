@@ -9,6 +9,14 @@
 #define M_PI 3.14159265358979323846f
 #endif
 
+Vector3 cameraPos = {0};
+Vector3 cameraRot = {0};
+
+Vector2 carFriction = {0};
+Vector3 carPos = {0};
+Vector3 carVel = {0};
+Vector3 carRot = {0};
+
 typedef struct {
     UIState state;
     UIStyle style;
@@ -74,10 +82,14 @@ void WindowEnd(void) {
 #define WindowScope(windowptr) if ((windowptr)->open) DeferLoop(WindowBegin((windowptr)), WindowEnd())
 
 void doui();
+void update_camera(float dt);
+void update_car(float dt);
+void draw_car();
+void draw_train();
 
 float angle = 0;
-Vector2 pos = {0};
-float speed = 5;
+float speed = 7;
+float rotationSpeed = 3;
 
 void GameUpdateAndRender(FrameInfo *info) {
     if (info->deltaTime) fps = (fps + 1/info->deltaTime)/2;
@@ -87,50 +99,95 @@ void GameUpdateAndRender(FrameInfo *info) {
     R_BeginFrame();
 
     Matrix4x4 projection = Matrix4x4Perspective(M_PI/180.f*90.f, 10000, 0.1, info->resolution.x, info->resolution.y);
-    /* Matrix4x4 translation = Matrix4x4Translation(sin(time), cos(time*4.4), cos(time)+2); */
-    
     SetProjectionMatrix(projection);
 
-    Vector2 dims = info->resolution;
-    /* dims.x /= 2; */
-    
-    if (IsKeyPressed(KeyQ)) myWindow.open = !myWindow.open;
+    if (IsKeyPressed(KeyT)) myWindow.open = !myWindow.open;
 
     doui();
 
-    if (IsKeyDown(KeyW)) pos.y -= speed*info->deltaTime;
-    if (IsKeyDown(KeyS)) pos.y += speed*info->deltaTime;
-    if (IsKeyDown(KeyA)) pos.x -= speed*info->deltaTime;
-    if (IsKeyDown(KeyD)) pos.x += speed*info->deltaTime;
 
-    Matrix4x4 view = Matrix4x4Translation(-pos.x, 0, -pos.y);
-    SetViewMatrix(view);
 
     Matrix4x4 model = Matrix4x4Ident();
 
     if (IsMouseButtonDown(MouseButtonRight))
         angle = (GetMousePosition().x/info->resolution.x)*10;
-    Matrix4x4Mulip(model, Matrix4x4RotationX(angle));
-    Matrix4x4Mulip(model, Matrix4x4RotationY(time));
-    Matrix4x4Mulip(model, Matrix4x4Translation(1, 0, -2));
 
-    SetModelMatrix(model);
+    /* carRot.y = angle; */
 
-    r_draw_model(trainKey);
+    update_car(info->deltaTime);
+    update_camera(info->deltaTime);
+    draw_car();
 
-    model = Matrix4x4Ident();
-    Matrix4x4Mulip(model, Matrix4x4RotationX(angle));
-    Matrix4x4Mulip(model, Matrix4x4RotationY((float)time));
-    Matrix4x4Mulip(model, Matrix4x4Translation(-1, 0, -2));
-
-    SetModelMatrix(model);
-
-    r_draw_model(carKey);
-
+    draw_train();
 
     R_EndFrame();
 
+
+
     ArenaReset(&scratchSpace);
+}
+
+void update_camera(float dt) {
+    float offset = 0;
+
+    if (IsKeyDown(KeyQ)) offset = -M_PI/2;
+    if (IsKeyDown(KeyE)) offset = M_PI/2;
+    
+    FiLerp(&cameraRot.y, carRot.y + offset, 10, dt);
+
+    FiLerp(&cameraPos.x, carPos.x, 10, dt);
+    FiLerp(&cameraPos.y, carPos.y, 10, dt);
+    FiLerp(&cameraPos.z, carPos.z, 10, dt);
+
+    Matrix4x4 view = Matrix4x4Ident();
+
+    Matrix4x4Mulip(view, Matrix4x4Translation(-cameraPos.x, -cameraPos.y, -cameraPos.z));
+    Matrix4x4Mulip(view, Matrix4x4RotationY(-cameraRot.y+M_PI/2.f));
+    Matrix4x4Mulip(view, Matrix4x4Translation(0, -1, -1.5f));
+    Matrix4x4Mulip(view, Matrix4x4RotationX(0.6));
+
+    SetViewMatrix(view);
+
+}
+
+void update_car(float dt) {
+    Vector2 heading = Vector2PointAt(-carRot.y+M_PI/2);
+    
+    float accel = 0;
+
+    if (IsKeyDown(KeyW)) accel = -1;
+    if (IsKeyDown(KeyS)) accel = 1;
+    
+    carPos.z += accel*speed*dt*heading.x;
+    carPos.x += accel*speed*dt*heading.y;
+
+    if (accel) {
+        if (IsKeyDown(KeyA)) carRot.y -= rotationSpeed*dt;
+        if (IsKeyDown(KeyD)) carRot.y += rotationSpeed*dt;
+    }
+}
+
+void draw_car() {
+    Matrix4x4 m = Matrix4x4Ident();
+
+    Matrix4x4Mulip(m, Matrix4x4RotationX(carRot.x));
+    Matrix4x4Mulip(m, Matrix4x4RotationY(carRot.y));
+    Matrix4x4Mulip(m, Matrix4x4RotationZ(carRot.z));
+    Matrix4x4Mulip(m, Matrix4x4Translation(carPos.x, carPos.y, carPos.z));
+    SetModelMatrix(m);
+    r_draw_model(carKey);
+}
+
+
+void draw_train() {
+    Matrix4x4 m = Matrix4x4Ident();
+
+    /* Matrix4x4Mulip(m, Matrix4x4RotationX(carRot.x)); */
+    /* Matrix4x4Mulip(m, Matrix4x4RotationY(carRot.y)); */
+    /* Matrix4x4Mulip(m, Matrix4x4RotationZ(carRot.z)); */
+    Matrix4x4Mulip(m, Matrix4x4Translation(0, 0, 0));
+    SetModelMatrix(m);
+    r_draw_model(trainKey);
 }
 
 void doui() {
@@ -147,9 +204,18 @@ void doui() {
 
         UIPopParent();
 
-//    UIPushParent(UIContainerFit(S("container2"), UIFlagsDrawBackground));
+        UIPushParent(UIContainerGrow(S("container123"), UIFlagsLayoutH | UIFlagsAlignCenter));
 
-        if (UIButton(S("button"), S("Test"))) {
+        UIText(S("Rotation Speed: "));
+        if (UIButton(S("decSpeed2"), S("-"))) rotationSpeed -= 1.f;
+        UITextEx(S("rotSpeedTextBox"), TempStringFmt("%.02f", rotationSpeed));
+        if (UIButton(S("incSpeed2"), S("+"))) rotationSpeed += 1.f;
+
+        UIPopParent();
+
+        //    UIPushParent(UIContainerFit(S("container2"), UIFlagsDrawBackground));
+
+                if (UIButton(S("button"), S("Test"))) {
             printf("The auto button works:)\n");
         }
 

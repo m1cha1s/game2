@@ -31,6 +31,8 @@ void DrawRectangleGradientEx(Vector2 pos, Vector2 dims, Vector4 roundness, Vecto
 void DrawRectangleOutlineEx(Vector2 pos, Vector2 dims, Vector4 roundness, f32 thickness, Vector4 color, f32 glowStrength);
 void DrawRectangleOutlineGradientEx(Vector2 pos, Vector2 dims, Vector4 roundness, f32 thickness, Vector4 colorUL, Vector4 colorUR, Vector4 colorBL, Vector4 colorBR, f32 glowStrength);
 void DrawLineEx(Vector2 p1, Vector2 p2, f32 width, Vector4 colorP1, Vector4 colorP2, f32 glowStrength);
+void PushClipRect(Vector4 rect);
+void PopClipRect(void);
 
 // TODO: Add a different font option.
 Vector2 R_DrawCodepoint(Vector2 position, u32 codepoint, f32 size, Vector4 tint);

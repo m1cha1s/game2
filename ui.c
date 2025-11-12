@@ -51,13 +51,6 @@ UINode *UICreateNode(String key) {
     return node;
 }
 
-void UIDrawRoot(UINode *node) {
-    Vector2 pos = {node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
-    Vector2 dims = {node->size[UIDimAxisX], node->size[UIDimAxisY]};
-    DrawRectangleEx(pos, dims, node->style.roundness, node->style.backgroundColor, 0);
-    DrawRectangleOutlineEx(pos, dims, node->style.roundness, node->style.outlineWidth, node->style.outlineColor, 0);
-}
-
 void UIBegin(UIState *state, Vector2 pos, Vector2 dims) {
     currentState = state;
 
@@ -355,18 +348,20 @@ void UIDraw(UINode *root) {
     if (!root) return;
 
     if (root->size[UIDimAxisX] > 0|| root->size[UIDimAxisY] > 0) {
+        Vector2 pos = {root->pos[UIDimAxisX], root->pos[UIDimAxisY]};
+        Vector2 dims = {root->size[UIDimAxisX], root->size[UIDimAxisY]};
+
+        if (!IsBitSet(root->flags, UIFlagsDrawNoClip)) {
+            PushClipRect((Vector4){pos.x, pos.y, pos.x+dims.x, pos.y+dims.y});
+        }
 
         if (IsBitSet(root->flags, UIFlagsDrawGroupped)) GroupBegin();
 
         if (IsBitSet(root->flags, UIFlagsDrawBackground)) {
-            Vector2 pos = {root->pos[UIDimAxisX], root->pos[UIDimAxisY]};
-            Vector2 dims = {root->size[UIDimAxisX], root->size[UIDimAxisY]};
             DrawRectangleEx(pos, dims, root->style.roundness, root->style.backgroundColor, root->glowStrength);
         }
 
         if (IsBitSet(root->flags, UIFlagsDrawGradient)) {
-            Vector2 pos = {root->pos[UIDimAxisX], root->pos[UIDimAxisY]};
-            Vector2 dims = {root->size[UIDimAxisX], root->size[UIDimAxisY]};
             DrawRectangleGradientEx(pos, dims, root->style.roundness, root->cornerColors[0], root->cornerColors[1], root->cornerColors[2], root->cornerColors[3], root->glowStrength);
         }
 
@@ -415,6 +410,10 @@ void UIDraw(UINode *root) {
         if (IsBitSet(root->flags, UIFlagsDrawGroupped)) GroupEnd();
 
         UIDraw(root->firstChild);
+
+        if (!IsBitSet(root->flags, UIFlagsDrawNoClip)) {
+            PopClipRect();
+        }            
     }
 
     UIDraw(root->next);
@@ -568,7 +567,7 @@ Vector2 UI2DPicker(String key, f32 width, Vector4 colorUL, Vector4 colorUR, Vect
     node->style.padding[UIDimAxisX] = 0;
     node->style.padding[UIDimAxisY] = 0;
 
-    node->flags |= UIFlagsDrawGradient | UIFlagsLayoutUV | UIFlagsAlignCenter;
+    node->flags |= UIFlagsDrawGradient | UIFlagsLayoutUV | UIFlagsAlignCenter | UIFlagsDrawNoClip;
 
     Vector2 pos = {node->pos[UIDimAxisX], node->pos[UIDimAxisY]};
 
@@ -584,7 +583,7 @@ Vector2 UI2DPicker(String key, f32 width, Vector4 colorUL, Vector4 colorUR, Vect
     selector->dims[UIDimAxisX].size = selector->style.radialSize*2;
     selector->dims[UIDimAxisY].kind = UIDimSameAsWidth;
 
-    selector->flags |= UIFlagsDrawBackground | UIFlagsDrawBorder | UIFlagsDrawGroupped;
+    selector->flags |= UIFlagsDrawBackground | UIFlagsDrawBorder | UIFlagsDrawGroupped | UIFlagsDrawNoClip;
     selector->style.backgroundColor = colorMix;
     selector->style.outlineColor = (Vector4){1,1,1,1};
 
