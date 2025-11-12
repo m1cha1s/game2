@@ -166,6 +166,7 @@ struct {
     R_VK_Buffer vertex3DBuffer;
 
     VkDescriptorPool descriptorPool;
+    VkDescriptorPool materialDescriptorPool;
 
     MVP mvp;
     R_VK_Buffer *mvpBuffers;
@@ -1324,42 +1325,22 @@ void CreateUniformBuffers() {
     }
 }
 
-void CreateDescriptorPool() { // TODO: Change, will be handled differently
-    VkDescriptorPoolSize poolSize = {
-        .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT*2,
-    };
-
-    VkDescriptorPoolSize drawCmdPoolSize = {
-        .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT,
-    };
-
-    VkDescriptorPoolSize tilePoolSize = {
-        .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT * 3,
-    };
-
-    VkDescriptorPoolSize fontSamplerSize = {
+void CreateDescriptorPool() {
+    VkDescriptorPoolSize albedoSizes = {
         .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT,
+        .descriptorCount = (u32)MAX_MATERIAL_COUNT,
     };
 
-    VkDescriptorPoolSize inputAttachmentSize = {
-        .type = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
-        .descriptorCount = (u32)INFLIGHT_FRAME_COUNT,
-    };
-
-    VkDescriptorPoolSize poolSizes[] = {poolSize, drawCmdPoolSize, tilePoolSize, fontSamplerSize, inputAttachmentSize };
+    VkDescriptorPoolSize poolSizes[] = {albedoSizes};
 
     VkDescriptorPoolCreateInfo poolInfo = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
         .poolSizeCount = ArrayCount(poolSizes),
         .pPoolSizes = poolSizes,
-        .maxSets = (u32)INFLIGHT_FRAME_COUNT * 2,
+        .maxSets = (u32)MAX_MATERIAL_COUNT,
     };
 
-    if (vkCreateDescriptorPool(vk.device, &poolInfo, NULL, &vk.descriptorPool) != VK_SUCCESS) {
+    if (vkCreateDescriptorPool(vk.device, &poolInfo, NULL, &vk.materialDescriptorPool) != VK_SUCCESS) {
         printf("Failed to create descriptor pool!\n");
         DebugBreak();
     }
@@ -1438,6 +1419,7 @@ void RendererBegin(void) {
     CreateIndexBuffer();
     CreateUniformBuffers();
 
+    CreateDescriptorPool();
     CreateDescriptorSets();
     CreateRenderPass();    
 
@@ -2331,46 +2313,6 @@ static R_VK_Model *get_model(r_key_t key) {
     return model;
 }
 
-static void load_material_from_file(R_VK_Material *material) {
-    usize file_size = 0;
-
-    String materialFolder = GetFolderFromPath(material->key.string);
-
-    char *tpath = ArenaAlloc(&scratchSpace, material->key.string.length+1);
-    memcpy(tpath, material->key.string.data, material->key.string.length);
-    tpath[material->key.string.length] = '\0';
-    u8 *file = LoadFile(&scratchSpace, tpath, &file_size);
-
-    String mtllib = { .data = file, .length = file_size };
-    StringParser p = { .src = mtllib };
-
-    while (!StringParserEOF(&p)) {
-        String w = StringParserGetWord(&p);
-        if (StringEq(w, S("map_Kd"))) {
-            StringParserSkip(&p);
-            String texFile = StringParserGetWord(&p);
-            String texPath = StringToArena(&vk.keyStringStore, TempStringFmt("%.*s%.*s", SFmt(materialFolder), SFmt(texFile)));
-            material->albedo = r_key_from_string(texPath);
-            printf("albedo: %.*s\n", SFmt(texPath));
-        }
-        StringParserGetLine(&p);
-        StringParserSkip(&p);
-    }
-}
-
-static R_VK_Material *get_material(r_key_t key) {
-    R_VK_Material *material = r_hm_find(key, vk.materialCache);
-
-    if (!material) {
-        material = PoolAlloc(&vk.materialArena, vk.materialPool);
-        r_hm_insert(key, material, vk.materialCache);
-
-        load_material_from_file(material);
-    }
-    
-    return material;
-}
-
 static void load_texture_from_file(R_VK_TextureCache *textureCache) {
     const char *path = StringToCStr(&scratchSpace, textureCache->key.string);
 
@@ -2404,6 +2346,61 @@ static R_VK_Texture *GetTexture(r_key_t key) {
     return &textureCache->texture;
 }
 
+static void load_material_from_file(R_VK_Material *material) {
+    usize file_size = 0;
+
+    String materialFolder = GetFolderFromPath(material->key.string);
+
+    char *tpath = ArenaAlloc(&scratchSpace, material->key.string.length+1);
+    memcpy(tpath, material->key.string.data, material->key.string.length);
+    tpath[material->key.string.length] = '\0';
+    u8 *file = LoadFile(&scratchSpace, tpath, &file_size);
+
+    String mtllib = { .data = file, .length = file_size };
+    StringParser p = { .src = mtllib };
+
+    while (!StringParserEOF(&p)) {
+        String w = StringParserGetWord(&p);
+        if (StringEq(w, S("map_Kd"))) {
+            StringParserSkip(&p);
+            String texFile = StringParserGetWord(&p);
+            String texPath = StringToArena(&vk.keyStringStore, TempStringFmt("%.*s%.*s", SFmt(materialFolder), SFmt(texFile)));
+            material->albedo = r_key_from_string(texPath);
+            printf("albedo: %.*s\n", SFmt(texPath));
+        }
+        StringParserGetLine(&p);
+        StringParserSkip(&p);
+    }
+
+    material->set.descriptors = NULL;
+
+    ArrayPush(material->set.descriptors, ((R_VK_Descriptor){
+                    .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                    .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+                    .binding = 1,
+                    .texture = GetTexture(material->albedo),
+                }));
+
+    R_VK_DescriptorSet *sets[] = {&material->set};
+
+    R_CreateDescriptorSetLayouts(vk.device, sets, 1);
+    R_CreateDescriptorSets(vk.device, sets, 1, vk.materialDescriptorPool);
+    R_UpdateDescriptorSets(vk.device, sets, 1);
+}
+
+static R_VK_Material *get_material(r_key_t key) {
+    R_VK_Material *material = r_hm_find(key, vk.materialCache);
+
+    if (!material) {
+        material = PoolAlloc(&vk.materialArena, vk.materialPool);
+        r_hm_insert(key, material, vk.materialCache);
+
+        load_material_from_file(material);
+    }
+    
+    return material;
+}
+
 void r_draw_model(r_key_t key) {
     R_VK_Model *model = get_model(key);
     R_VK_Mesh *mesh = get_mesh(model->mesh);
@@ -2422,13 +2419,9 @@ void r_draw_model(r_key_t key) {
     vkCmdBindVertexBuffers(cmdBuffer, 0, 1, vertex3DBuffers, offsets3D);
     vkCmdBindIndexBuffer(cmdBuffer, mesh->indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
     
-    vk.descriptorSets3D[vk.currentFrame].descriptors[0].texture = albedo;
     vkCmdPushConstants(cmdBuffer, vk.pipeline3D.pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(MVP), &vk.mvp);
 
-    R_VK_DescriptorSet *set = &vk.descriptorSets3D[vk.currentFrame];
-    R_UpdateDescriptorSets(vk.device, &set, 1);
-
-    VkDescriptorSet sets[] = {vk.descriptorSets3D[vk.currentFrame].set};
+    VkDescriptorSet sets[] = {material->set.set};
     vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline3D.pipelineLayout, 0, ArrayCount(sets), sets, 0, NULL);
 
     vkCmdDrawIndexed(cmdBuffer, mesh->indexCount, 1, 0, 0, 0);

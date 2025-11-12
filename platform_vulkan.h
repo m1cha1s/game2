@@ -4,6 +4,7 @@
 #include <vulkan/vulkan.h>
 
 #define INFLIGHT_FRAME_COUNT 3
+#define MAX_MATERIAL_COUNT 64
 
 typedef struct {
     VkDevice device;
@@ -125,6 +126,7 @@ struct R_VK_Material {
     r_key_t key;
 
     r_key_t albedo;
+    R_VK_DescriptorSet set;
 };
 
 typedef struct {
