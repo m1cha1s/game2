@@ -294,6 +294,64 @@ Matrix4x4 Matrix4x4Mul(Matrix4x4 a, Matrix4x4 b) {
     return res;
 }
 
+Matrix4x4 Matrix4x4Invert(Matrix4x4 m) {
+    float det;
+    Matrix4x4 adj;
+    float minors[9];
+
+    for (int i = 0; i < 4; i++) {
+        for (int j = 0; j < 4; j++) {
+            
+            int minor_idx = 0;
+            for (int r = 0; r < 4; r++) {
+                if (r == i) continue; // Skip the i-th row
+                for (int c = 0; c < 4; c++) {
+                    if (c == j) continue; // Skip the j-th column
+                    minors[minor_idx++] = m.x[r][c];
+                }
+            }
+            
+            float cofactor = minors[0] * (minors[4] * minors[8] - minors[7] * minors[5]) -
+                minors[3] * (minors[1] * minors[8] - minors[7] * minors[2]) +
+                minors[6] * (minors[1] * minors[5] - minors[4] * minors[2]);
+
+            if ((i + j) % 2 != 0) {
+                cofactor = -cofactor;
+            }
+            
+            adj.x[i][j] = cofactor;
+        }
+    }
+
+    det = m.x[0][0] * adj.x[0][0] + m.x[1][0] * adj.x[0][1] + m.x[2][0] * adj.x[0][2] + m.x[3][0] * adj.x[0][3];
+
+
+    const float EPSILON = 1e-6; // Tolerance for floating point zero check
+    if (fabsf(det) < EPSILON) {
+        return Matrix4x4Ident();
+    }
+
+    float inv_det = 1.0 / det;
+
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            m.x[i][j] = adj.x[i][j] * inv_det;
+        }
+    }
+
+    return m;
+
+}
+
+void Matrix4x4Print(Matrix4x4 m) {
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            printf("%f ", m.x[i][j]);
+        }
+        printf("\n");
+    }
+}
+
 b32 is_space(u8 c) {
     return c == ' ' || c == '\n' || c == '\r' || c == '\t';
 }

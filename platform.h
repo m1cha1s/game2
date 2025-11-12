@@ -60,6 +60,8 @@ Matrix4x4 Matrix4x4RotationY(float angle);
 Matrix4x4 Matrix4x4Transpose(Matrix4x4 a);
 Matrix4x4 Matrix4x4Mul(Matrix4x4 a, Matrix4x4 b);
 #define Matrix4x4Mulip(a, b) (a) = Matrix4x4Mul((b), (a))
+Matrix4x4 Matrix4x4Invert(Matrix4x4 m);
+void Matrix4x4Print(Matrix4x4 m);
 
 #ifndef true
 #define true 1

@@ -9,8 +9,6 @@
 #define M_PI 3.14159265358979323846f
 #endif
 
-Vector2 pos = {0};
-
 typedef struct {
     UIState state;
     UIStyle style;
@@ -78,6 +76,8 @@ void WindowEnd(void) {
 void doui();
 
 float angle = 0;
+Vector2 pos = {0};
+float speed = 5;
 
 void GameUpdateAndRender(FrameInfo *info) {
     if (info->deltaTime) fps = (fps + 1/info->deltaTime)/2;
@@ -94,9 +94,17 @@ void GameUpdateAndRender(FrameInfo *info) {
     Vector2 dims = info->resolution;
     /* dims.x /= 2; */
     
-    if (IsKeyPressed(KeyA)) myWindow.open = !myWindow.open;
+    if (IsKeyPressed(KeyQ)) myWindow.open = !myWindow.open;
 
     doui();
+
+    if (IsKeyDown(KeyW)) pos.y -= speed*info->deltaTime;
+    if (IsKeyDown(KeyS)) pos.y += speed*info->deltaTime;
+    if (IsKeyDown(KeyA)) pos.x -= speed*info->deltaTime;
+    if (IsKeyDown(KeyD)) pos.x += speed*info->deltaTime;
+
+    Matrix4x4 view = Matrix4x4Translation(-pos.x, 0, -pos.y);
+    SetViewMatrix(view);
 
     Matrix4x4 model = Matrix4x4Ident();
 
@@ -132,11 +140,10 @@ void doui() {
 
         UIPushParent(UIContainerGrow(S("container"), UIFlagsLayoutH | UIFlagsAlignCenter));
 
-        UITextEx(S("testMessage"), S("Hel\nlo"));
-        UITextEx(S("testMessage2"), S("Bye"));
-        UITextEx(S("testMessage3"), S("Byae"));
-        UITextEx(S("testMessage4"), S("Byasde"));
-        UITextEx(S("testMessage5"), S("Byasde"));
+        UIText(S("Movement Speed: "));
+        if (UIButton(S("decSpeed"), S("-"))) speed -= 1.f;
+        UITextEx(S("speedTextBox"), TempStringFmt("%.02f", speed));
+        if (UIButton(S("incSpeed"), S("+"))) speed += 1.f;
 
         UIPopParent();
 
