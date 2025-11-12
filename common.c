@@ -258,6 +258,15 @@ Matrix4x4 Matrix4x4RotationX(float angle) {
     };
 }
 
+Matrix4x4 Matrix4x4RotationY(float angle) {
+    return (Matrix4x4) {
+        cosf(angle), 0, sinf(angle), 0,
+        0, 1, 0, 0,
+        -sinf(angle), 0, cosf(angle), 0,
+        0, 0, 0, 1
+    };
+}
+
 Matrix4x4 Matrix4x4Transpose(Matrix4x4 a) {
     Matrix4x4 res;
 
@@ -382,3 +391,61 @@ f64 string_to_f64(String str, usize* offset) {
     return neg ? -res : res;
 }
 
+String GetFolderFromPath(String path) {
+    ptrdiff_t i;
+    for (i = path.length-1; i > 0; --i) {
+        if (path.data[i] == '/' || path.data[i] == '\\') {
+            ++i;
+            break;
+        }
+    }
+
+    return (String){.data = path.data, .length = i};
+}
+
+b32 StringEq(String a, String b) {
+    if (a.length != b.length) return false;
+
+    for (size_t i = 0; i < a.length; ++i) {
+        if (a.data[i] != b.data[i]) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+String StringParserGetLine(StringParser *parser) {
+    parser->loc = parser->parsedLoc;
+    while (parser->loc < parser->src.length && parser->src.data[parser->loc] != '\n') parser->loc++;
+    String res = { .data = &parser->src.data[parser->parsedLoc], .length = parser->loc-parser->parsedLoc };
+    while (parser->loc < parser->src.length && (parser->src.data[parser->loc] == '\n' || parser->src.data[parser->loc] == '\r')) parser->loc++;
+
+    return res;
+}
+
+String StringParserGetWord(StringParser *parser) {
+    StringParserSkipWhitespace(parser);
+    while (parser->loc < parser->src.length && !IsSpace(parser->src.data[parser->loc])) parser->loc++;
+    return (String){ .data = &parser->src.data[parser->parsedLoc], .length = parser->loc-parser->parsedLoc};
+}
+
+void StringParserSkipWhitespace(StringParser *parser) {
+    while (parser->loc < parser->src.length && IsSpace(parser->src.data[parser->loc])) parser->loc++;
+    StringParserSkip(parser);
+}
+
+void StringParserSkip(StringParser *parser) {
+    parser->parsedLoc = parser->loc;
+}
+
+b32 StringParserEOF(StringParser *parser) {
+    return parser->parsedLoc >= parser->src.length;
+}
+
+const char *StringToCStr(Arena *arena, String str) {
+    char *cstr = ArenaAlloc(arena, str.length+1);
+    memcpy(cstr, str.data, str.length);
+    cstr[str.length] = '\0';
+    return (const char *)cstr;
+}

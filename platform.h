@@ -56,9 +56,10 @@ Matrix4x4 Matrix4x4Perspective(float fov, float zfar, float znear, float width, 
 Matrix4x4 Matrix4x4Translation(float x, float y, float z);
 Matrix4x4 Matrix4x4TranslationV(Vector3 translation);
 Matrix4x4 Matrix4x4RotationX(float angle);
+Matrix4x4 Matrix4x4RotationY(float angle);
 Matrix4x4 Matrix4x4Transpose(Matrix4x4 a);
 Matrix4x4 Matrix4x4Mul(Matrix4x4 a, Matrix4x4 b);
-#define Matrix4x4Mulip(a, b) (a) = Matrix4x4Mul((a), (b))
+#define Matrix4x4Mulip(a, b) (a) = Matrix4x4Mul((b), (a))
 
 #ifndef true
 #define true 1
@@ -136,6 +137,11 @@ typedef struct String {
 
 usize HashString(String string);
 String TempStringFmt(const char *fmt, ...);
+String GetFolderFromPath(String path);
+b32 StringEq(String a, String b); 
+
+#define IsSpace(c) is_space(c)
+#define IsNumber(c) is_number(c)
 
 b32 is_space(u8 c);
 b32 is_number(u8 c);
@@ -143,6 +149,18 @@ b32 is_number(u8 c);
 f64 string_to_f64(String str, usize *offset);
 u64 string_to_u64(String str, usize *offset);
 s64 string_to_s64(String str, usize *offset);
+
+typedef struct StringParser {
+    String src;
+    size_t loc;
+    size_t parsedLoc;
+} StringParser;
+
+String StringParserGetLine(StringParser *parser);
+String StringParserGetWord(StringParser *parser);
+void StringParserSkipWhitespace(StringParser *parser);
+void StringParserSkip(StringParser *parser);
+b32 StringParserEOF(StringParser *parser);
 
 typedef struct Arena {
     usize *memory;
@@ -159,6 +177,7 @@ void ArenaFree(Arena *arena);
 extern Arena scratchSpace;
 
 String StringToArena(Arena *arena, String str);
+const char *StringToCStr(Arena *arena, String str);
 
 typedef struct PoolNode PoolNode;
 struct PoolNode {

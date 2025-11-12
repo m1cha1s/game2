@@ -27,6 +27,7 @@ f32 fps = 0;
 f32 fontSize = 30;
 
 r_key_t trainKey;
+r_key_t carKey;
 
 void GameInit(void) {
     SetGlowColor(ColorFromHex(0xffffffff));
@@ -50,10 +51,11 @@ void GameInit(void) {
     
     UIInit(&myWindow.state, MB(1));
 
-    /* trainKey = r_key_from_string(S("Vehicles-obj/obj/Trains/train-v1-red.obj")); */
+    trainKey = r_key_from_string(S("Vehicles-obj/obj/Trains/train-v1-red.obj"));
+    carKey = r_key_from_string(S("Vehicles-obj/obj/Cars/car-v1-blue.obj"));
     /* trainKey = r_key_from_string(S("ico_sphere.obj")); */
     /* trainKey = r_key_from_string(S("train-v1-red.obj")); */
-    trainKey = r_key_from_string(S("train.obj"));
+    /* trainKey = r_key_from_string(S("train.obj")); */
     /* trainKey = r_key_from_string(S("suzanne.obj")); */
     /* trainKey = r_key_from_string(S("Vehicles-obj/obj/Buses/bus-big-blue.obj")); */
 }
@@ -80,27 +82,13 @@ float angle = 0;
 void GameUpdateAndRender(FrameInfo *info) {
     if (info->deltaTime) fps = (fps + 1/info->deltaTime)/2;
 
-    double time = (double)info->currentTimeNs/1e9;
+    double time = ((double)info->currentTimeNs)/(double)1e9;
 
     R_BeginFrame();
 
     Matrix4x4 projection = Matrix4x4Perspective(M_PI/180.f*90.f, 10000, 0.1, info->resolution.x, info->resolution.y);
     /* Matrix4x4 translation = Matrix4x4Translation(sin(time), cos(time*4.4), cos(time)+2); */
-    Matrix4x4 model = Matrix4x4Ident();
-
-    if (IsMouseButtonDown(MouseButtonRight))
-        angle = (GetMousePosition().x/info->resolution.x)*10;
-    Matrix4x4Mulip(model, Matrix4x4Translation(0, 0, -2));
-    Matrix4x4Mulip(model, Matrix4x4RotationX(angle));
-
-    /* for (int i = 0; i < 4; ++i) { */
-        /* for (int j = 0; j < 4; ++j) { */
-            /* printf("%f ",model.x[j][i]); */
-        /* } */
-        /* printf("\n"); */
-    /* } */
-
-    SetModelMatrix(model);
+    
     SetProjectionMatrix(projection);
 
     Vector2 dims = info->resolution;
@@ -110,7 +98,27 @@ void GameUpdateAndRender(FrameInfo *info) {
 
     doui();
 
+    Matrix4x4 model = Matrix4x4Ident();
+
+    if (IsMouseButtonDown(MouseButtonRight))
+        angle = (GetMousePosition().x/info->resolution.x)*10;
+    Matrix4x4Mulip(model, Matrix4x4RotationX(angle));
+    Matrix4x4Mulip(model, Matrix4x4RotationY(time));
+    Matrix4x4Mulip(model, Matrix4x4Translation(1, 0, -2));
+
+    SetModelMatrix(model);
+
     r_draw_model(trainKey);
+
+    model = Matrix4x4Ident();
+    Matrix4x4Mulip(model, Matrix4x4RotationX(angle));
+    Matrix4x4Mulip(model, Matrix4x4RotationY((float)time));
+    Matrix4x4Mulip(model, Matrix4x4Translation(-1, 0, -2));
+
+    SetModelMatrix(model);
+
+    r_draw_model(carKey);
+
 
     R_EndFrame();
 

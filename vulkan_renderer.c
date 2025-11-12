@@ -8,6 +8,9 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
 
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+
 // TODO: Remove these pesky libs
 #include <stdio.h>
 #include <stdlib.h>
@@ -120,22 +123,6 @@ const Vertex3D vertex3DBuffer[] = {
     { {0.5, -0.5, 0}, {1, 0}, {0, 0, 1} },
 };
 
-typedef struct R_VK_Mesh R_VK_Mesh;
-struct R_VK_Mesh {
-    R_VK_Mesh *next;
-    R_VK_Mesh *prev;
-
-    r_key_t key;
-
-    u32 indexCount;
-    R_VK_Buffer vertexBuffer;
-    R_VK_Buffer indexBuffer;
-};
-
-typedef struct {
-    R_VK_Mesh *first, *last;
-} R_VK_MeshEntry;
-
 struct {
     VkDebugUtilsMessengerEXT debugMessenger;
     VkInstance instance;
@@ -213,9 +200,25 @@ struct {
     R_VK_Buffer tileIndexBuffers[INFLIGHT_FRAME_COUNT];
     R_VK_Buffer tileMetadataBuffers[INFLIGHT_FRAME_COUNT];
 
+    R_VK_Texture albedoTexture;
+
+    Arena keyStringStore;
+
     Arena meshArena;
     R_VK_Mesh *meshPool;
     R_VK_MeshEntry meshCache[1024];
+
+    Arena materialArena;
+    R_VK_Material *materialPool;
+    R_VK_MaterialEntry materialCache[1024];
+
+    Arena modelArena;
+    R_VK_Model *modelPool;
+    R_VK_ModelEntry modelCache[1024];
+
+    Arena textureArena;
+    R_VK_TextureCache *texturePool;
+    R_VK_TextureCacheEntry textureCache[1024];
 } vk = {0};
 
 #include "vulkan_renderer_helpers.c"
@@ -735,10 +738,10 @@ void CreateDescriptorSets() {
         vk.descriptorSets2D[i].descriptors = descriptors2d;
 
         ArrayPush(descriptors3d, ((R_VK_Descriptor){
-                    .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                    .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
-                    .binding = 0,
-                    .buffer = &vk.mvpBuffers[i],
+                    .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                    .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+                    .binding = 1,
+                    .texture = &vk.albedoTexture,
                 }));
 
         vk.descriptorSets3D[i].descriptors = descriptors3d;
@@ -782,7 +785,7 @@ void CreatePipeline() {
             },
         };
 
-        R_CreatePipeline(vk.device, &vk.pipeline2D, vk.renderPass, 1, bindingDesc, attrDesc, ArrayCount(attrDesc));
+        R_CreatePipeline(vk.device, &vk.pipeline2D, vk.renderPass, 1, bindingDesc, attrDesc, ArrayCount(attrDesc), NULL, 0);
     }
 
     {
@@ -820,7 +823,15 @@ void CreatePipeline() {
             },
         };
 
-        R_CreatePipeline(vk.device, &vk.pipeline3D, vk.renderPass, 0, bindingDesc, attrDesc, ArrayCount(attrDesc));
+        VkPushConstantRange pushConstants[] = {
+            {
+                .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+                .offset = 0,
+                .size = sizeof(MVP),
+            }
+        };
+
+        R_CreatePipeline(vk.device, &vk.pipeline3D, vk.renderPass, 0, bindingDesc, attrDesc, ArrayCount(attrDesc), pushConstants, ArrayCount(pushConstants));
     }
 }
 
@@ -1383,10 +1394,26 @@ void CreateFontTexture() { // NOTE: Will be changed, cause font atlas will be ge
     R_CreateTexture(vk.device, &vk.fontTexture, bitmap, sizeof(*bitmap));
 }
 
+void CreateAlbedoTexture() {
+    vk.albedoTexture.buffer.format = VK_FORMAT_R8G8B8A8_SRGB;
+    vk.albedoTexture.buffer.tiling = VK_IMAGE_TILING_OPTIMAL;
+    vk.albedoTexture.buffer.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    vk.albedoTexture.buffer.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    vk.albedoTexture.buffer.width = 32;
+    vk.albedoTexture.buffer.height = 32;
+    vk.albedoTexture.buffer.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+
+    R_CreateTexture(vk.device, &vk.albedoTexture, NULL, 0);
+}
+
 void RendererBegin(void) {
     ArenaInit(&vk.tileArena, MB(1));
     ArenaInit(&vk.fontArena, MB(4));
     ArenaInit(&vk.meshArena, MB(4));
+    ArenaInit(&vk.modelArena, MB(1));
+    ArenaInit(&vk.materialArena, MB(4));
+    ArenaInit(&vk.textureArena, MB(4));
+    ArenaInit(&vk.keyStringStore, MB(1)); // We leak the keys into here
 
     vk.tileMetadata.tileMaskGain = 5;
     vk.tileMetadata.tileMaskOpacity = 0.5;
@@ -1406,6 +1433,7 @@ void RendererBegin(void) {
     CreateImageViews();
 
     CreateFontTexture();
+    CreateAlbedoTexture(); // This creates the dummy albedo texture
     CreateVertexBuffer();
     CreateIndexBuffer();
     CreateUniformBuffers();
@@ -1998,27 +2026,6 @@ r_key_t r_key_from_string(String str) {
     };
 }
 
-static void insert_mesh(r_key_t key, R_VK_Mesh *mesh) {
-    R_VK_MeshEntry *entry = &vk.meshCache[key.hash%ArrayCount(vk.meshCache)];
-    mesh->key = key;
-
-    DLLPushBack(entry->first, entry->last, mesh);
-}
-
-static R_VK_Mesh *find_mesh(r_key_t key) {
-    R_VK_MeshEntry *entry = &vk.meshCache[key.hash%ArrayCount(vk.meshCache)];
-
-    R_VK_Mesh *current = entry->first;
-    while (current) {
-        if (current->key.hash == key.hash) {
-            return current;
-        }
-        current = current->next;
-    }
-
-    return NULL;
-}
-
 typedef struct {
     u32 v, n, t, i;
 } r_vertex_index_combo_t;
@@ -2257,11 +2264,11 @@ static void load_mesh_from_file(R_VK_Mesh *mesh) {
 }
 
 static R_VK_Mesh *get_mesh(r_key_t key) {
-    R_VK_Mesh *mesh = find_mesh(key);
+    R_VK_Mesh *mesh = r_hm_find(key, vk.meshCache);
 
     if (!mesh) {
         mesh = PoolAlloc(&vk.meshArena, vk.meshPool);
-        insert_mesh(key, mesh);
+        r_hm_insert(key, mesh, vk.meshCache);
 
         load_mesh_from_file(mesh);
     }
@@ -2269,8 +2276,139 @@ static R_VK_Mesh *get_mesh(r_key_t key) {
     return mesh;
 }
 
+String GetMaterialFileNameFromOBJ(String objPath, b32 *found) {
+    char *tpath = ArenaAlloc(&scratchSpace, objPath.length+1);
+    memcpy(tpath, objPath.data, objPath.length);
+    tpath[objPath.length] = '\0';
+
+    size_t len = 0;
+    u8 *data = LoadFile(&scratchSpace, tpath, &len);
+    String obj = { .data = data, .length = len };
+    StringParser parser = {.src = obj};
+
+    while (!StringParserEOF(&parser)) {
+        String lineStart = StringParserGetWord(&parser);
+        if (StringEq(lineStart, S("mtllib"))) {
+            StringParserSkip(&parser);
+            *found = true;
+            return StringParserGetWord(&parser);
+        }
+        StringParserGetLine(&parser);
+        StringParserSkip(&parser);
+    }
+
+    *found = false;
+    return S("");
+}
+
+void load_model_from_file(R_VK_Model *model) {
+    // Assuming obj.
+
+    model->mesh = model->key;
+    String folderPath = GetFolderFromPath(model->key.string);
+    b32 found = false;
+    String materialFileName = GetMaterialFileNameFromOBJ(model->key.string, &found);
+    if (found) {
+        String materialPathTemp = TempStringFmt("%.*s%.*s", SFmt(folderPath), SFmt(materialFileName));
+        String materialPath = StringToArena(&vk.keyStringStore, materialPathTemp);
+        printf("materialPath: %.*s\n", SFmt(materialPath));
+        model->material = r_key_from_string(materialPath);
+    } else {
+        DebugBreak(); // TODO: Use a default material
+    }
+}
+
+static R_VK_Model *get_model(r_key_t key) {
+    R_VK_Model *model = r_hm_find(key, vk.modelCache);
+    
+    if (!model) {
+        model = PoolAlloc(&vk.modelArena, vk.modelPool);
+        r_hm_insert(key, model, vk.modelCache);
+
+        load_model_from_file(model);
+    }
+
+    return model;
+}
+
+static void load_material_from_file(R_VK_Material *material) {
+    usize file_size = 0;
+
+    String materialFolder = GetFolderFromPath(material->key.string);
+
+    char *tpath = ArenaAlloc(&scratchSpace, material->key.string.length+1);
+    memcpy(tpath, material->key.string.data, material->key.string.length);
+    tpath[material->key.string.length] = '\0';
+    u8 *file = LoadFile(&scratchSpace, tpath, &file_size);
+
+    String mtllib = { .data = file, .length = file_size };
+    StringParser p = { .src = mtllib };
+
+    while (!StringParserEOF(&p)) {
+        String w = StringParserGetWord(&p);
+        if (StringEq(w, S("map_Kd"))) {
+            StringParserSkip(&p);
+            String texFile = StringParserGetWord(&p);
+            String texPath = StringToArena(&vk.keyStringStore, TempStringFmt("%.*s%.*s", SFmt(materialFolder), SFmt(texFile)));
+            material->albedo = r_key_from_string(texPath);
+            printf("albedo: %.*s\n", SFmt(texPath));
+        }
+        StringParserGetLine(&p);
+        StringParserSkip(&p);
+    }
+}
+
+static R_VK_Material *get_material(r_key_t key) {
+    R_VK_Material *material = r_hm_find(key, vk.materialCache);
+
+    if (!material) {
+        material = PoolAlloc(&vk.materialArena, vk.materialPool);
+        r_hm_insert(key, material, vk.materialCache);
+
+        load_material_from_file(material);
+    }
+    
+    return material;
+}
+
+static void load_texture_from_file(R_VK_TextureCache *textureCache) {
+    const char *path = StringToCStr(&scratchSpace, textureCache->key.string);
+
+    int x,y,n;
+    u8 *data = stbi_load(path, &x, &y, &n, 0);
+    Assert(data);
+
+    textureCache->texture.buffer.format = VK_FORMAT_R8G8B8A8_SRGB;
+    textureCache->texture.buffer.tiling = VK_IMAGE_TILING_OPTIMAL;
+    textureCache->texture.buffer.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    textureCache->texture.buffer.properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    textureCache->texture.buffer.width = x;
+    textureCache->texture.buffer.height = y;
+    textureCache->texture.buffer.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+
+    R_CreateTexture(vk.device, &textureCache->texture, data, x*y*n);
+
+    stbi_image_free(data);
+}
+
+static R_VK_Texture *GetTexture(r_key_t key) {
+    R_VK_TextureCache *textureCache = r_hm_find(key, vk.textureCache);
+    
+    if (!textureCache) {
+        textureCache = PoolAlloc(&vk.textureArena, vk.texturePool);
+        r_hm_insert(key, textureCache, vk.textureCache);
+
+        load_texture_from_file(textureCache);
+    }
+    
+    return &textureCache->texture;
+}
+
 void r_draw_model(r_key_t key) {
-    R_VK_Mesh *mesh = get_mesh(key);
+    R_VK_Model *model = get_model(key);
+    R_VK_Mesh *mesh = get_mesh(model->mesh);
+    R_VK_Material *material = get_material(model->material);
+    R_VK_Texture *albedo = GetTexture(material->albedo);
 
     if (!mesh) {
         printf("Could not find mesh: %.*s(%llu)\n", SFmt(key.string), key.hash);
@@ -2283,9 +2421,37 @@ void r_draw_model(r_key_t key) {
     VkDeviceSize offsets3D[] = {0};
     vkCmdBindVertexBuffers(cmdBuffer, 0, 1, vertex3DBuffers, offsets3D);
     vkCmdBindIndexBuffer(cmdBuffer, mesh->indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
+    
+    vk.descriptorSets3D[vk.currentFrame].descriptors[0].texture = albedo;
+    vkCmdPushConstants(cmdBuffer, vk.pipeline3D.pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(MVP), &vk.mvp);
+
+    R_VK_DescriptorSet *set = &vk.descriptorSets3D[vk.currentFrame];
+    R_UpdateDescriptorSets(vk.device, &set, 1);
 
     VkDescriptorSet sets[] = {vk.descriptorSets3D[vk.currentFrame].set};
     vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline3D.pipelineLayout, 0, ArrayCount(sets), sets, 0, NULL);
 
     vkCmdDrawIndexed(cmdBuffer, mesh->indexCount, 1, 0, 0, 0);
 }
+
+void *r_hm_find_proc(r_key_t key, r_hm_entry_t *hme, size_t hme_count) {
+    r_hm_entry_t *entry = &hme[key.hash%hme_count];
+
+    r_hm_value_t *current = entry->first;
+    while (current) {
+        if (current->key.hash == key.hash) {
+            return (void*)current;
+        }
+        current = current->next;
+    }
+
+    return NULL;
+}
+
+void r_hm_insert_proc(r_key_t key, r_hm_value_t *value, r_hm_entry_t *hme, size_t hme_count) {
+    r_hm_entry_t *entry = &hme[key.hash%hme_count];
+    value->key = key;
+
+    DLLPushBack(entry->first, entry->last, value);
+}
+

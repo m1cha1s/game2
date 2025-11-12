@@ -225,20 +225,29 @@ void R_CreateTexture(VkDevice device, R_VK_Texture *texture, void *bitmap, size_
     texture->device = device;
 
     R_VK_Buffer stagingBuffer;
-    stagingBuffer.size = texture->buffer.width * texture->buffer.height * pixelSize;
-    stagingBuffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    stagingBuffer.properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    R_CreateBuffer(device, &stagingBuffer, true);
 
-    memcpy(stagingBuffer.mapped, bitmap, stagingBuffer.size);
+    if (bitmap) {
+
+        stagingBuffer.size = texture->buffer.width * texture->buffer.height * pixelSize;
+        stagingBuffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        stagingBuffer.properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        R_CreateBuffer(device, &stagingBuffer, true);
+
+        memcpy(stagingBuffer.mapped, bitmap, stagingBuffer.size);
+    }
     
     R_CreateImageBuffer(device, &texture->buffer);
 
+
     R_TransitionImageBufferLayout(&texture->buffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    R_CopyBufferToImageBuffer(stagingBuffer, texture->buffer);
+    if (bitmap) {
+        R_CopyBufferToImageBuffer(stagingBuffer, texture->buffer);
+    }
     R_TransitionImageBufferLayout(&texture->buffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-    R_DestroyBuffer(stagingBuffer);
+    if (bitmap) { 
+        R_DestroyBuffer(stagingBuffer);
+    }
 
     VkPhysicalDeviceProperties properties;
     vkGetPhysicalDeviceProperties(vk.physicalDevice, &properties);
@@ -274,7 +283,7 @@ void R_DestroyPipeline(R_VK_Pipeline pipeline) {
     vkDestroyPipelineLayout(pipeline.device, pipeline.pipelineLayout, NULL);
 }
 
-void R_CreatePipeline(VkDevice device, R_VK_Pipeline *pipeline, VkRenderPass renderPass, int subpass, VkVertexInputBindingDescription bindingDesc, VkVertexInputAttributeDescription *attrDesc, int attrDescCount) {
+void R_CreatePipeline(VkDevice device, R_VK_Pipeline *pipeline, VkRenderPass renderPass, int subpass, VkVertexInputBindingDescription bindingDesc, VkVertexInputAttributeDescription *attrDesc, int attrDescCount, VkPushConstantRange *pushConstants, size_t pushConstantCount) {
     pipeline->device = device;
                            
     usize vertShaderCodeSize = 0;
@@ -387,8 +396,8 @@ void R_CreatePipeline(VkDevice device, R_VK_Pipeline *pipeline, VkRenderPass ren
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount = ArrayCount(setLayouts),
         .pSetLayouts = setLayouts,
-        .pushConstantRangeCount = 0,
-        .pPushConstantRanges = NULL,
+        .pushConstantRangeCount = pushConstantCount,
+        .pPushConstantRanges = pushConstants,
     };
 
     if (vkCreatePipelineLayout(device, &pipelineLayoutInfo, NULL, &pipeline->pipelineLayout) != VK_SUCCESS) {

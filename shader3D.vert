@@ -7,7 +7,7 @@ layout(location = 2) in vec3 a_normal;
 layout(location = 0) out vec2 uv;
 layout(location = 1) out vec3 normal;
 
-layout(binding=0) uniform uMVP {
+layout(push_constant) uniform uMVP {
     mat4 model;
     mat4 view;
     mat4 projection;

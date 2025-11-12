@@ -1261,6 +1261,7 @@ int main(int argc, char **argv) {
     }
 
     u64 prevTimestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    u64 startTime = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     u64 deltaTimeNs = 0;
     
     OSX_CreateHIDManager();
@@ -1330,7 +1331,8 @@ int main(int argc, char **argv) {
         
         u64 frameEnd = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         deltaTimeNs = frameEnd - prevTimestamp;
-        frameInfo.currentTimeNs = prevTimestamp = frameEnd;
+        prevTimestamp = frameEnd;
+        frameInfo.currentTimeNs = prevTimestamp-startTime;
         frameInfo.deltaTime = (f32)deltaTimeNs / 1e9f;
     }
     
