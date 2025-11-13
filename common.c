@@ -48,6 +48,11 @@ Vector2 Vector2PointAt(float angle) {
     return (Vector2){cosf(angle), sinf(angle)};
 }
 
+Vector2 Vector2Norm(Vector2 a) {
+    float mag = Vector2Mag(a);
+    return mag != 0 ? Vector2Scale(a, 1/mag) : a;
+}
+
 Vector3 Vector3Add(Vector3 a, Vector3 b) {
     return (Vector3){a.x+b.x, a.y+b.y, a.z+b.z};
 }

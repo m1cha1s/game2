@@ -9,23 +9,15 @@
 #define M_PI 3.14159265358979323846f
 #endif
 
+#define TICK_RATE (1/60.f)
+
 Vector3 cameraPos = {0};
 Vector3 cameraRot = {0};
 
-Vector2 carFriction = {0};
+Vector2 carFriction = {10, .1};
 Vector3 carPos = {0};
 Vector3 carVel = {0};
 Vector3 carRot = {0};
-
-typedef struct {
-    UIState state;
-    UIStyle style;
-
-    b32 open;
-
-    Vector2 pos;
-    Vector2 dims;
-} UIWindow;
 
 UIWindow myWindow;
 
@@ -34,6 +26,8 @@ f32 fontSize = 30;
 
 r_key_t trainKey;
 r_key_t carKey;
+r_key_t trackKey;
+r_key_t treeKey;
 
 void GameInit(void) {
     SetGlowColor(ColorFromHex(0xffffffff));
@@ -59,6 +53,8 @@ void GameInit(void) {
 
     trainKey = r_key_from_string(S("Vehicles-obj/obj/Trains/train-v1-red.obj"));
     carKey = r_key_from_string(S("Vehicles-obj/obj/Cars/car-v1-blue.obj"));
+    trackKey = r_key_from_string(S("PathAndTerrain-obj/obj/Tracks/track-straight-double.obj"));
+    treeKey = r_key_from_string(S("PathAndTerrain-obj/obj/Trees/tree-4.obj"));
     /* trainKey = r_key_from_string(S("ico_sphere.obj")); */
     /* trainKey = r_key_from_string(S("train-v1-red.obj")); */
     /* trainKey = r_key_from_string(S("train.obj")); */
@@ -66,26 +62,16 @@ void GameInit(void) {
     /* trainKey = r_key_from_string(S("Vehicles-obj/obj/Buses/bus-big-blue.obj")); */
 }
 
-UIWindow *currentWindow = NULL;
-
-void WindowBegin(UIWindow *window) {
-    currentWindow = window;
-
-    UIBegin(&currentWindow->state, currentWindow->pos, currentWindow->dims);
-    UISetStyle(currentWindow->style);
-}
-
-void WindowEnd(void) {
-    UIEnd();
-}
-
-#define WindowScope(windowptr) if ((windowptr)->open) DeferLoop(WindowBegin((windowptr)), WindowEnd())
-
 void doui();
 void update_camera(float dt);
 void update_car(float dt);
 void draw_car();
+void draw_track( float x, float y, float z , float roty);
+void draw_tree( float x, float y, float z, float roty );
 void draw_train();
+void update(float dt);
+
+float tickCounter = 0;
 
 float angle = 0;
 float speed = 7;
@@ -98,33 +84,32 @@ void GameUpdateAndRender(FrameInfo *info) {
 
     R_BeginFrame();
 
-    Matrix4x4 projection = Matrix4x4Perspective(M_PI/180.f*90.f, 10000, 0.1, info->resolution.x, info->resolution.y);
-    SetProjectionMatrix(projection);
-
     if (IsKeyPressed(KeyT)) myWindow.open = !myWindow.open;
-
     doui();
 
+    tickCounter += info->deltaTime;
+    while (tickCounter > TICK_RATE) {
+        tickCounter -= TICK_RATE;
+        update(TICK_RATE);
+    }
 
-
-    Matrix4x4 model = Matrix4x4Ident();
-
-    if (IsMouseButtonDown(MouseButtonRight))
-        angle = (GetMousePosition().x/info->resolution.x)*10;
-
-    /* carRot.y = angle; */
-
-    update_car(info->deltaTime);
-    update_camera(info->deltaTime);
     draw_car();
-
     draw_train();
+    draw_track(0, 0, 0.6, 0);
+    draw_tree(1, 0, 2, 0.2);
 
     R_EndFrame();
 
-
-
     ArenaReset(&scratchSpace);
+}
+
+void update(float dt) {
+    FrameInfo *info = GetFrameInfo();
+    Matrix4x4 projection = Matrix4x4Perspective(M_PI/180.f*90.f, 10000, 0.1, info->resolution.x, info->resolution.y);
+    SetProjectionMatrix(projection);
+
+    update_car(dt);
+    update_camera(dt);
 }
 
 void update_camera(float dt) {
@@ -157,13 +142,41 @@ void update_car(float dt) {
 
     if (IsKeyDown(KeyW)) accel = -1;
     if (IsKeyDown(KeyS)) accel = 1;
-    
-    carPos.z += accel*speed*dt*heading.x;
-    carPos.x += accel*speed*dt*heading.y;
 
     if (accel) {
-        if (IsKeyDown(KeyA)) carRot.y -= rotationSpeed*dt;
-        if (IsKeyDown(KeyD)) carRot.y += rotationSpeed*dt;
+        FiLerp(&carVel.z, accel*speed*heading.x, 1, dt);
+        FiLerp(&carVel.x, accel*speed*heading.y, 1, dt);
+    }
+
+    float sideGrip = 1;
+
+    if (IsKeyDown(KeySpace)) {
+        sideGrip = 0.1;
+    }
+
+    Vector2 carV = (Vector2){carVel.z, carVel.x};
+
+    float velMag = Vector2Mag(carV);
+
+    Vector2 velNorm = Vector2Norm(carV);
+    float velHeadingDot = Vector2Dot(heading, velNorm);
+    float velSideDot = Vector2Dot((Vector2){-heading.y, heading.x}, velNorm);
+
+    float forwardFactor = velMag * velHeadingDot * carFriction.y * 1/sideGrip;
+    float sideFactor = velMag * velSideDot * carFriction.x * sideGrip;
+
+    carV = Vector2Add(carV, Vector2Scale(heading, -forwardFactor*dt));
+    carV = Vector2Add(carV, Vector2Scale((Vector2){-heading.y, heading.x}, -sideFactor*dt));
+
+    carVel.z = carV.x;
+    carVel.x = carV.y;
+
+    carPos.z += carVel.z*dt;
+    carPos.x += carVel.x*dt;
+
+    if (velMag) {
+        if (IsKeyDown(KeyA)) carRot.y -= rotationSpeed*dt * Min(1/(velMag*0.5), 1);
+        if (IsKeyDown(KeyD)) carRot.y += rotationSpeed*dt * Min(1/(velMag*0.5), 1);
     }
 }
 
@@ -178,6 +191,14 @@ void draw_car() {
     r_draw_model(carKey);
 }
 
+void draw_track( float x, float y, float z , float roty) {
+    Matrix4x4 m = Matrix4x4Ident();
+
+    Matrix4x4Mulip(m, Matrix4x4RotationY(roty));
+    Matrix4x4Mulip(m, Matrix4x4Translation(x, y, z));
+    SetModelMatrix(m);
+    r_draw_model(trackKey);
+}
 
 void draw_train() {
     Matrix4x4 m = Matrix4x4Ident();
@@ -185,9 +206,18 @@ void draw_train() {
     /* Matrix4x4Mulip(m, Matrix4x4RotationX(carRot.x)); */
     /* Matrix4x4Mulip(m, Matrix4x4RotationY(carRot.y)); */
     /* Matrix4x4Mulip(m, Matrix4x4RotationZ(carRot.z)); */
-    Matrix4x4Mulip(m, Matrix4x4Translation(0, 0, 0));
+    Matrix4x4Mulip(m, Matrix4x4Translation(0, 0.1, 0));
     SetModelMatrix(m);
     r_draw_model(trainKey);
+}
+
+void draw_tree( float x, float y, float z, float roty ) {
+    Matrix4x4 m = Matrix4x4Ident();
+
+    Matrix4x4Mulip(m, Matrix4x4RotationY(roty));
+    Matrix4x4Mulip(m, Matrix4x4Translation(x, y, z));
+    SetModelMatrix(m);
+    r_draw_model(treeKey);
 }
 
 void doui() {

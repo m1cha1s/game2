@@ -143,4 +143,29 @@ void UICircle(String key);
 Vector2 UI2DPicker(String key, f32 width, Vector4 colorUL, Vector4 colorUR, Vector4 colorBL, Vector4 colorBR);
 String UITextField(String key);
 
+typedef struct {
+    UIState state;
+    UIStyle style;
+
+    b32 open;
+
+    Vector2 pos;
+    Vector2 dims;
+} UIWindow;
+
+UIWindow *currentWindow = NULL;
+
+void WindowBegin(UIWindow *window) {
+    currentWindow = window;
+
+    UIBegin(&currentWindow->state, currentWindow->pos, currentWindow->dims);
+    UISetStyle(currentWindow->style);
+}
+
+void WindowEnd(void) {
+    UIEnd();
+}
+
+#define WindowScope(windowptr) if ((windowptr)->open) DeferLoop(WindowBegin((windowptr)), WindowEnd())
+
 #endif //GAME2_UI_H

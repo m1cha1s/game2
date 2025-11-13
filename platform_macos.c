@@ -1478,3 +1478,7 @@ b32 IsKeyUp(KeyboardKey key) {
 b32 IsKeyDown(KeyboardKey key) {
     return keyboardKeys[key].down;
 }
+
+FrameInfo *GetFrameInfo(void) {
+    return &frameInfo;
+}

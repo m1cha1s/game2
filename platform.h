@@ -38,6 +38,8 @@ f32 Vector2Mag(Vector2 a);
 Vector2 Vector2Abs(Vector2 a);
 Vector2 Vector2Sign(Vector2 a);
 Vector2 Vector2PointAt(float angle);
+float Vector2Dot(Vector2 a, Vector2 b);
+Vector2 Vector2Norm(Vector2 a);
 
 typedef struct Vector3 {
     f32 x, y, z;
@@ -298,6 +300,8 @@ typedef struct FrameInfo {
 
 extern void GameInit(void);
 extern void GameUpdateAndRender(FrameInfo *info);
+
+FrameInfo *GetFrameInfo(void);
 
 Vector4 ColorFromHex(u32 hex);
 b32 IsPointInRect(Vector2 point, Vector2 pos, Vector2 dims);
