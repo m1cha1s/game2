@@ -21,6 +21,7 @@ void SetTileMaskOpacity(f32 opacity);
 
 void SetGlowColor(Vector4 color);
 void SetGlowDistance(f32 distance);
+f32 GetGlowDistance(void);
 
 void GroupBegin(void);
 void GroupEnd(void);

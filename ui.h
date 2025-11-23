@@ -70,6 +70,7 @@ struct UINode {
     UINode *firstChild, *lastChild;
     UINode *hashNext, *hashPrev;
 
+    String key; // NOTE: Not guaranteed to be valid
     usize hash;
 
     UIDim dims[UIDimAxisCount];
@@ -155,16 +156,10 @@ typedef struct {
 
 UIWindow *currentWindow = NULL;
 
-void WindowBegin(UIWindow *window) {
-    currentWindow = window;
+#include <stdio.h>
 
-    UIBegin(&currentWindow->state, currentWindow->pos, currentWindow->dims);
-    UISetStyle(currentWindow->style);
-}
-
-void WindowEnd(void) {
-    UIEnd();
-}
+void WindowBegin(UIWindow *window);
+void WindowEnd(void);
 
 #define WindowScope(windowptr) if ((windowptr)->open) DeferLoop(WindowBegin((windowptr)), WindowEnd())
 

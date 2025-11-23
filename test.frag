@@ -130,9 +130,6 @@ void main() {
         color2 = vec4(1-opCount, 0, 0, tileMaskOpacity);
     }
 
-//    uint j = clamp(uint(uv.x/100), 0, commandCount);
-//    outColor = vec4(float(commands[j].type)/5, 0, 0, 1);
-
     for (uint j = 0; j < tile.count; j++) {
         uint i = cmdIndices[j+tile.base];
 
@@ -150,8 +147,6 @@ void main() {
             colorUV.x = distGrad.x / commands[i].radii.x;
         } else if (commands[i].type == DrawCmdLine) {
             distGrad = LineSDF(commands[i].positions[0], commands[i].positions[1], commands[i].dimensions.x, uv);
-//            vec2 lineDir = commands[i].positions[1] - commands[i].positions[0];
-//            colorUV.x =
         } else if (commands[i].type == DrawCmdRect
                    || commands[i].type == DrawCmdRectWithTexture
                    || commands[i].type == DrawCmdRectLoop
@@ -172,9 +167,8 @@ void main() {
             clipEn = true;
             clipMin = commands[i].positions[0];
             clipMax = commands[i].positions[1];
+			continue;
         } else {
-//            color = vec4(commands[i].type == 2 ? 1 : 0, 0, 0, 1);
-//            color = vec4(commands[0].type == 2 ? 1 : 0, 0, 0, 1);
             continue;
         }
 
@@ -182,24 +176,15 @@ void main() {
             continue;
         }
 
-//        color = vec4(distGrad.x/100, 0, 0, 1);
-//        break;
-
         texcoord = Map(texcoord, vec2(0), vec2(1), commands[i].texCoords.xy, commands[i].texCoords.zw);
 
         distance = distGrad.x;
         gradient = distGrad.yz;
 
-//        float vx = 0.8;
-//        float vy = 0.8;
-//        colorUV.x = colorUV.x < vx ? Map(colorUV.x, 0, vx, 0, 0.5) : Map(colorUV.x, vx, 1, 0.5, 1);
-//        colorUV.y = colorUV.y < vy ? Map(colorUV.y, 0, vy, 0, 0.5) : Map(colorUV.y, vy, 1, 0.5, 1);
-
         vec4 uvColorUpMix = mix(commands[i].colors[0], commands[i].colors[1], colorUV.x);
         vec4 uvColorBottomMix = mix(commands[i].colors[2], commands[i].colors[3], colorUV.x);
 
         vec4 uvColor = mix(uvColorUpMix, uvColorBottomMix, colorUV.y);
-//        vec4 uvColor = vec4(colorUV.y,colorUV.x,0,1);
 
         vec2 lightDir = vec2(0.5,0.5);
 
@@ -227,25 +212,14 @@ void main() {
         }
 
         float blend = clamp(1-distance, 0, 1);
-//        float shadeValue = clamp(dot(shadowFlip ? -lightDir : lightDir, gradient), 0, 1);
-//        float highlightValue = clamp(dot(shadowFlip ? lightDir : -lightDir, gradient), 0, 1);
-//        vec4 shadeColor = vec4(thingColor.xyz * (1-shadeValue), 1);
-//        vec4 highlightColor = clamp(vec4(thingColor.xyz * (2*(highlightValue)), 1), 0, 1);
 
         vec4 glowColor = commands[i].glowColor;
         float glowMask = clamp(distance / commands[i].glowDistance, 0, 1);
 
-//        thingColor = mix(thingColor, shadeColor, shadeBlend * shadeValue);
-//        thingColor = mix(thingColor, highlightColor, shadeBlend * highlightValue);
         if (!inGroup || (inGroup && !groupPixel))
             color = mix(color, glowColor, (1-glowMask)*commands[i].glowStrength);
         color = mix(color, uvColor, blend*uvColor.w);
-//        color = mix(color, vec4(texcoord, 0, 1), blend);
     }
-
-//    color = mix(color, vec4(0.3,0.3,0.3,1), maxShade);
-
-//    color.xyz = color.xyz * maxShade;
 
     outColor = vec4(mix(color.xyz, color2.xyz, color2.w), color.w);
 }
